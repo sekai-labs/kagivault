@@ -1,0 +1,29 @@
+[package]
+name = "kagivault-adapters-http"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+askama = "0.13"
+axum = "0.8"
+base64 = "0.22"
+kagivault-application = { path = "../../application", version = "0.1.0" }
+kagivault-domain = { path = "../../domain", version = "0.1.0" }
+kagivault-protocol = { path = "../../protocol", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio-stream = "0.1"
+uuid = "1"
+
+[dev-dependencies]
+async-trait = "0.1"
+http-body-util = "0.1"
+kagivault-application = { path = "../../application", version = "0.1.0", features = ["testing"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
