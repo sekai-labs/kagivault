@@ -1,0 +1,8 @@
+target/
+.git/
+.gitignore
+/tmp/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+*.log

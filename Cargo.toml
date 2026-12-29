@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/adapters/*",
+    "crates/application",
+    "crates/cli",
+    "crates/client",
+    "crates/crypto",
+    "crates/domain",
+    "crates/extension",
+    "crates/protocol",
+    "crates/repository-tests",
+    "crates/server",
+    "crates/web-wasm",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_lifetimes = "warn"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
