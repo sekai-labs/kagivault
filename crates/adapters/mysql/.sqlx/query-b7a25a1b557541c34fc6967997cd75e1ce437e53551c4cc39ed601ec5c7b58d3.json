@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE rotation_schedules SET interval_secs = ?, next_rotation_at = ?, last_rotated_at = ?\n               WHERE secret_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b7a25a1b557541c34fc6967997cd75e1ce437e53551c4cc39ed601ec5c7b58d3"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE org_invitations SET revoked_at = $1\n               WHERE organization_id = $2 AND email = $3 AND accepted_at IS NULL AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7af03db485d769ec80e49c000cb3fc4befc53f493aec76a160b3d66309a3e12f"
+}

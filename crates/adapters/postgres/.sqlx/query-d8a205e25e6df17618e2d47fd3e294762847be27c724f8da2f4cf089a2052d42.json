@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, account_id, wrapped_vault_key, key_version, travel_safe, created_at\n               FROM personal_vaults WHERE account_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "wrapped_vault_key",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "wrapped_vault_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "key_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "travel_safe",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "travel_safe"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d8a205e25e6df17618e2d47fd3e294762847be27c724f8da2f4cf089a2052d42"
+}

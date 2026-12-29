@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM org_invitations",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "58b5d270142be19f970adb93cd3a8e2c2768f6c065c1f8cd676f1aa08419df2c"
+}

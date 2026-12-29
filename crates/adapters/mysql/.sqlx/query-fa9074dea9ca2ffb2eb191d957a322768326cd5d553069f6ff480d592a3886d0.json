@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE accounts\n               SET email = ?, pending_email = ?, email_verified_at = ?, display_name = ?,\n                   status = ?, deletion_requested_at = ?, deleted_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "fa9074dea9ca2ffb2eb191d957a322768326cd5d553069f6ff480d592a3886d0"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO identity_events (event_kind, account_id, payload_summary, occurred_at)\n               VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "daf7938dd362a68e24b57464531f692764923eb3e43be0610f5e6b12e753bbaa"
+}

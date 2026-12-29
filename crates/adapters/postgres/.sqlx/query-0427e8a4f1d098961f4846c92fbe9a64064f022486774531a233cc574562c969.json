@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE personal_vaults SET wrapped_vault_key = $1, key_version = $2, travel_safe = $3 WHERE id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int4",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0427e8a4f1d098961f4846c92fbe9a64064f022486774531a233cc574562c969"
+}

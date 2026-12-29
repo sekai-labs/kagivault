@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, organization_id, collection_id, recipient_account_id, grantor_account_id,\n                      key_version, payload, signature, created_at, revoked_at\n               FROM key_grants WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "organization_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "organization_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "collection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "collection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recipient_account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "recipient_account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "grantor_account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "grantor_account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "key_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "payload",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "signature",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "signature"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "revoked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "revoked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "3e9272e6f4c42b59c5de875a9eea022eab168fd48adb21fedce05137b9f4f602"
+}

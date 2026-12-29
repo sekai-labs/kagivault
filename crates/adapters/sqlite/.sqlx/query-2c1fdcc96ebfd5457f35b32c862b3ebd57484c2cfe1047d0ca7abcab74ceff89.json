@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM travel_mode_states",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "2c1fdcc96ebfd5457f35b32c862b3ebd57484c2cfe1047d0ca7abcab74ceff89"
+}

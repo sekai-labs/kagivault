@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, account_id, recovery_file, generation, enrolled_at, invalidated_at, used_at\n               FROM recovery_enrollments WHERE account_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "recovery_file",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "recovery_file"
+          }
+        }
+      },
+      {
+        "name": "generation",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "name": "enrolled_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "enrolled_at"
+          }
+        }
+      },
+      {
+        "name": "invalidated_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "invalidated_at"
+          }
+        }
+      },
+      {
+        "name": "used_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "recovery_enrollments",
+            "name": "used_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d98340db98a2e67bc6a8ad66053a0eae96858d5a0c0f5f9c2e815758b0215ea0"
+}

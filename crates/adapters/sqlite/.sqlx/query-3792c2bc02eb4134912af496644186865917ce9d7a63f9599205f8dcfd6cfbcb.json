@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE attachments SET received_chunks = ?, finalized = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "3792c2bc02eb4134912af496644186865917ce9d7a63f9599205f8dcfd6cfbcb"
+}

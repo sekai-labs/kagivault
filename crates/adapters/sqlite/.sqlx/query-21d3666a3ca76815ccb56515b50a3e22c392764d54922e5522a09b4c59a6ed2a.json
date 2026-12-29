@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO emergency_access_grants\n                   (id, grantor_id, grantee_id, wait_period_secs, state,\n                    initiated_at, release_at, approved_at, created_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "21d3666a3ca76815ccb56515b50a3e22c392764d54922e5522a09b4c59a6ed2a"
+}

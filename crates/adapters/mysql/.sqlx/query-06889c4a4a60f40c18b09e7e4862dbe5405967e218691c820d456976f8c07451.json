@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM secret_projects",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "06889c4a4a60f40c18b09e7e4862dbe5405967e218691c820d456976f8c07451"
+}

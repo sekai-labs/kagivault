@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE credentials\n               SET id = $1, password_file = $2, kdf_salt = $3, version = $4, updated_at = $5,\n                   failed_attempts = $6, locked_until = $7\n               WHERE account_id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea",
+        "Int4",
+        "Timestamptz",
+        "Int4",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "60b91cff00db7e7c8a9d73f9946346aab031c8c97690c1edcce10f4e672e0ebc"
+}

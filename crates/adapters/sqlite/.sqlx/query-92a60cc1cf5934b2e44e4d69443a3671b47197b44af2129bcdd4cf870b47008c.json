@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id, enabled, client_purge_acknowledged_at, updated_at\n               FROM travel_mode_states WHERE account_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "travel_mode_states",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "enabled",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "travel_mode_states",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "client_purge_acknowledged_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "travel_mode_states",
+            "name": "client_purge_acknowledged_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "travel_mode_states",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "92a60cc1cf5934b2e44e4d69443a3671b47197b44af2129bcdd4cf870b47008c"
+}

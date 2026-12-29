@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, organization_id, name, token_digest, token_expires_at,\n                      scopes, last_used_at, revoked_at\n               FROM machine_identities WHERE token_digest = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "organization_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "organization_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "token_digest",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "token_digest"
+          }
+        }
+      },
+      {
+        "name": "token_expires_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "token_expires_at"
+          }
+        }
+      },
+      {
+        "name": "scopes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "scopes"
+          }
+        }
+      },
+      {
+        "name": "last_used_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "last_used_at"
+          }
+        }
+      },
+      {
+        "name": "revoked_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "machine_identities",
+            "name": "revoked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d1c381ff76958df0df36e8c3e9e16a1a5bc3f590cf405798a1de7084f369a0e9"
+}

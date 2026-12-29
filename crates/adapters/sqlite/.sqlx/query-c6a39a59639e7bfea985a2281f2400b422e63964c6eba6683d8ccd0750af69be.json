@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE sessions\n               SET account_id = ?, device_id = ?, state = ?, issued_at = ?, last_seen_at = ?,\n                   idle_expires_at = ?, absolute_expires_at = ?, idle_ttl = ?,\n                   token_digest = ?, step_up_at = ?, rotated_from = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "c6a39a59639e7bfea985a2281f2400b422e63964c6eba6683d8ccd0750af69be"
+}

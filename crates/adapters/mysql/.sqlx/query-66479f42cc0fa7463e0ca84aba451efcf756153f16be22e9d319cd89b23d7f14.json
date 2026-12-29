@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO secret_projects (id, organization_id, name, created_at) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "66479f42cc0fa7463e0ca84aba451efcf756153f16be22e9d319cd89b23d7f14"
+}

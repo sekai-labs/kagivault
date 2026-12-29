@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO personal_vaults (id, account_id, wrapped_vault_key, key_version, travel_safe, created_at)\n                   VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "4d0c8e22d76510408095947dc161ed922f391d7719ba890455afccc2c2be1fb5"
+}

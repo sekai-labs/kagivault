@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO accounts\n                   (id, email, pending_email, email_verified_at, display_name, status,\n                    created_at, deletion_requested_at, deleted_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "6ec46e6aa0704272c7586d9de07d1b60459d61fc4de3bc5f9e14da0fea6254fa"
+}

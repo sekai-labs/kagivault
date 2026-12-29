@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO two_factor_enrollments\n                   (account_id, method, id, confirmed_at, encrypted_material,\n                    material_digest, key_version, removed_at)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamptz",
+        "Bytea",
+        "Bytea",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1175577c177525375aa9030ed3a118653fddf7799396c44d291c6951b6b5a17e"
+}

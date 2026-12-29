@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE credentials\n               SET id = ?, password_file = ?, kdf_salt = ?, version = ?, updated_at = ?,\n                   failed_attempts = ?, locked_until = ?\n               WHERE account_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "d1505864e8d59f55fe6c78ca2b8a2ff0f1a6d3a2a5d4e7e54be964d0ef568a23"
+}

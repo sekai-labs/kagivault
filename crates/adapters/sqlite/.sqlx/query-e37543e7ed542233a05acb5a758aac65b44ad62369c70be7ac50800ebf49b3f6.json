@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE machine_identities\n               SET organization_id = ?, name = ?, token_digest = ?, token_expires_at = ?,\n                   scopes = ?, last_used_at = ?, revoked_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "e37543e7ed542233a05acb5a758aac65b44ad62369c70be7ac50800ebf49b3f6"
+}

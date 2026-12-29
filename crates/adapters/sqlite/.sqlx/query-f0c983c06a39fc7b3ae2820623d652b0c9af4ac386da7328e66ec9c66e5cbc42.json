@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM emergency_access_grants",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "f0c983c06a39fc7b3ae2820623d652b0c9af4ac386da7328e66ec9c66e5cbc42"
+}

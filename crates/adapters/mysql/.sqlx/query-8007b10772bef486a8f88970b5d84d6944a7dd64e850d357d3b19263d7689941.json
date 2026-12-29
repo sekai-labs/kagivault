@@ -1,0 +1,150 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT id AS \"id: Vec<u8>\", account_id, method, confirmed_at, encrypted_material,\n                      material_digest AS \"material_digest: Vec<u8>\", key_version, removed_at\n               FROM two_factor_enrollments WHERE account_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: Vec<u8>",
+        "type_info": {
+          "type": "String",
+          "flags": "BINARY",
+          "collation": 63,
+          "max_size": 16
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": {
+          "type": "String",
+          "flags": "NOT_NULL | PRIMARY_KEY | BINARY | NO_DEFAULT_VALUE",
+          "collation": 63,
+          "max_size": 16
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "method",
+        "type_info": {
+          "type": "VarString",
+          "flags": "NOT_NULL | PRIMARY_KEY | NO_DEFAULT_VALUE",
+          "collation": 255,
+          "max_size": 128
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "confirmed_at",
+        "type_info": {
+          "type": "Datetime",
+          "flags": "BINARY",
+          "collation": 63,
+          "max_size": 26
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "confirmed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "encrypted_material",
+        "type_info": {
+          "type": "Blob",
+          "flags": "BLOB | BINARY",
+          "collation": 63,
+          "max_size": 4294967295
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "encrypted_material"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "material_digest: Vec<u8>",
+        "type_info": {
+          "type": "String",
+          "flags": "BINARY",
+          "collation": 63,
+          "max_size": 32
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "material_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "key_version",
+        "type_info": {
+          "type": "Long",
+          "flags": "NOT_NULL",
+          "collation": 63,
+          "max_size": 11
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "removed_at",
+        "type_info": {
+          "type": "Datetime",
+          "flags": "BINARY",
+          "collation": 63,
+          "max_size": 26
+        },
+        "origin": {
+          "Table": {
+            "table": "kagivault.two_factor_enrollments",
+            "name": "removed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "8007b10772bef486a8f88970b5d84d6944a7dd64e850d357d3b19263d7689941"
+}

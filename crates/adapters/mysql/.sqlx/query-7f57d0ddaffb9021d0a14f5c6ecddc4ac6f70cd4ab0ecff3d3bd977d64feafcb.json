@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT IGNORE INTO group_members (group_id, account_id, added_at) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7f57d0ddaffb9021d0a14f5c6ecddc4ac6f70cd4ab0ecff3d3bd977d64feafcb"
+}

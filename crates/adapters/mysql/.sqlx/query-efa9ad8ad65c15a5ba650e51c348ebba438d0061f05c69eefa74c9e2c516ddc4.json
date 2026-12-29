@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO vault_items (id, scope_kind, scope_id, envelope, wrapped_item_key, key_version, revision, state, updated_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "efa9ad8ad65c15a5ba650e51c348ebba438d0061f05c69eefa74c9e2c516ddc4"
+}

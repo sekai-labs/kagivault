@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rekey_requests",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "719fcd6fc7261de17afd060daec22b2e32088212b81b9babbedf7dd6b4229dc6"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE identity_grants SET payload = ?, signature = ?, expires_at = ?, revoked_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "bfe9cc4a53a766a52e0235ef0c8684f792006744ed8ccdcad0a1c8c7974cd836"
+}

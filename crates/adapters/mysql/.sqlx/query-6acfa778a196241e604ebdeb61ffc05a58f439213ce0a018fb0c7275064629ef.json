@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO organizations (id, name, status, created_at, updated_at)\n                   VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "6acfa778a196241e604ebdeb61ffc05a58f439213ce0a018fb0c7275064629ef"
+}

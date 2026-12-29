@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO credentials\n                   (account_id, id, password_file, kdf_salt, version, updated_at, failed_attempts, locked_until)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "7846438cd8d968ff5f4634faa17e530c6faf203faa04810e43e3abd29b26de39"
+}

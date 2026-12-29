@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE credentials\n               SET id = ?, password_file = ?, kdf_salt = ?, version = ?, updated_at = ?, failed_attempts = ?, locked_until = ?\n               WHERE account_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "cd7f0b86a990cdcb38bafc0c8634d666a226281cf120e97f4e4f6dad597c0c08"
+}

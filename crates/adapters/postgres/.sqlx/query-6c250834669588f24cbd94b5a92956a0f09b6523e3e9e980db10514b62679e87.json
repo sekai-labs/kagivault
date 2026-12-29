@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE devices\n               SET account_id = $1, name = $2, kind = $3, first_seen_at = $4, last_seen_at = $5,\n                   revoked_at = $6, client_version = $7\n               WHERE id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6c250834669588f24cbd94b5a92956a0f09b6523e3e9e980db10514b62679e87"
+}

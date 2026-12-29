@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE collections SET encrypted_metadata = ?, current_key_version = ?, travel_safe = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "5820b525e7fab2944b3d8d52c583f17111422ea8a9c9dae308b27333027e8bf8"
+}

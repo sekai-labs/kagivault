@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO recovery_enrollments\n                   (account_id, id, recovery_file, generation, enrolled_at, invalidated_at, used_at)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Int4",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc3d15c0a533ce0cdae43ec167cc6c8989d83aadffe047147570c5873fbbb6bc"
+}

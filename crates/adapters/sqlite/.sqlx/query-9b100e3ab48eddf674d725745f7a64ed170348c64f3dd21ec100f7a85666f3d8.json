@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO org_invitations\n                   (id, organization_id, email, role, token_digest, created_at, expires_at, accepted_at, accepted_by, revoked_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "9b100e3ab48eddf674d725745f7a64ed170348c64f3dd21ec100f7a85666f3d8"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO rekey_requests (collection_id, id, old_version, new_version, state, created_at, completed_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "da34a7eab66f1590d60271c2b372f11062d33a09228c940f9d2aec448da5881f"
+}

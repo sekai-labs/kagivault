@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM recovery_enrollments",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "0656da504d3e6cb00388f482723b6c444368f2f74b4bfa8c7e6216f5f4c0e85a"
+}

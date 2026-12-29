@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE vault_items SET envelope = ?, wrapped_item_key = ?, key_version = ?, revision = ?, state = ?, updated_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "2c309ba0b75988db054f540c8b0b89597fb79a8cc165abac07728e47aeda296c"
+}

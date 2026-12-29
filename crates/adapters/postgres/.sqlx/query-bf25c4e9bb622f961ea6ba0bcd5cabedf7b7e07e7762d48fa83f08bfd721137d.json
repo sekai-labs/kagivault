@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO accounts\n                   (id, email, pending_email, email_verified_at, display_name, status,\n                    created_at, deletion_requested_at, deleted_at)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf25c4e9bb622f961ea6ba0bcd5cabedf7b7e07e7762d48fa83f08bfd721137d"
+}

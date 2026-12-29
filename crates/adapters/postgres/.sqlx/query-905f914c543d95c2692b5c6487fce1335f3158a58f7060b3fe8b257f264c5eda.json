@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE machine_identities\n               SET organization_id = $1, name = $2, token_digest = $3, token_expires_at = $4,\n                   scopes = $5, last_used_at = $6, revoked_at = $7\n               WHERE id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Timestamptz",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "905f914c543d95c2692b5c6487fce1335f3158a58f7060b3fe8b257f264c5eda"
+}

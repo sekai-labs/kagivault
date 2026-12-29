@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO memberships (id, organization_id, account_id, role, status, created_at, revoked_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6ca9127270d9b632dd983ab89b6e50240c9ac1aaf128c0b35c4d8e9feeb8c7bc"
+}

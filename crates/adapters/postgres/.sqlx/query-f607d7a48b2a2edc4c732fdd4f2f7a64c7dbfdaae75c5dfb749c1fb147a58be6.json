@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, grantor_id, grantee_id, wait_period_secs, state,\n                      initiated_at, release_at, approved_at, created_at\n               FROM emergency_access_grants WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "grantor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "grantor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "grantee_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "grantee_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "wait_period_secs",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "wait_period_secs"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "initiated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "initiated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "release_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "release_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "approved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "approved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "f607d7a48b2a2edc4c732fdd4f2f7a64c7dbfdaae75c5dfb749c1fb147a58be6"
+}

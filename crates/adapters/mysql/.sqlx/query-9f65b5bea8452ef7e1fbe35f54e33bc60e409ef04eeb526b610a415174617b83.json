@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE recovery_enrollments\n               SET id = ?, recovery_file = ?, generation = ?, enrolled_at = ?,\n                   invalidated_at = ?, used_at = ?\n               WHERE account_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "9f65b5bea8452ef7e1fbe35f54e33bc60e409ef04eeb526b610a415174617b83"
+}

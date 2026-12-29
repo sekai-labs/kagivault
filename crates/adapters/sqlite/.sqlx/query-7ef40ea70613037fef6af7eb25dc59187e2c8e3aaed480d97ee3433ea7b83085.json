@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO travel_mode_states (account_id, enabled, client_purge_acknowledged_at, updated_at)\n                   VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "7ef40ea70613037fef6af7eb25dc59187e2c8e3aaed480d97ee3433ea7b83085"
+}

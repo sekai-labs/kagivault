@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rekey_requests SET id = $1, old_version = $2, new_version = $3, state = $4, completed_at = $5\n               WHERE collection_id = $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a1984b09f1b034e569abaf60997dab9883badbe6a738c369ded5e8de36325eb"
+}

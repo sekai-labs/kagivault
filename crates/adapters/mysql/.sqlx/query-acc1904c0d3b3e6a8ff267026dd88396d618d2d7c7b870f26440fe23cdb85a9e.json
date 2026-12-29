@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO infra_secrets (id, environment_id, name, current_version, latest_version, created_at, updated_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "acc1904c0d3b3e6a8ff267026dd88396d618d2d7c7b870f26440fe23cdb85a9e"
+}

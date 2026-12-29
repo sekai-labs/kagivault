@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO key_grants\n                   (id, organization_id, collection_id, recipient_account_id, grantor_account_id,\n                    key_version, payload, signature, created_at, revoked_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "adf080ca7fe979c29905f3e3fefa7fbd60beec43f5fa34e819b415d949ea2503"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE travel_mode_states SET enabled = ?, client_purge_acknowledged_at = ?, updated_at = ?\n               WHERE account_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "5fe598751eb022187111b3d6e71106de0e89b1269fb161557f94799a52952150"
+}

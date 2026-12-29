@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM group_members",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "e9b50562ea303fad701a4b106a5c1a43d5e7554a6e3b5b558cf5744aa1e6e87b"
+}

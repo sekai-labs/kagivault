@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO org_policies (organization_id, kind, id, enabled, config_json, updated_at)\n                   VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "a642dfbed626380685d37214992adbfe1a18daa45796321a6016b2777afdd748"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO two_factor_enrollments\n                   (account_id, method, id, confirmed_at, encrypted_material,\n                    material_digest, key_version, removed_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "dd17da2a1dc061b497026c5816208d66b3b5a3f6c531007f749c0e6be9ab2cdf"
+}

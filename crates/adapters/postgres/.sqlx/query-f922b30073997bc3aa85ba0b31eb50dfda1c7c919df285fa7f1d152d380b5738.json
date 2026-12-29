@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault_items SET envelope = $1, wrapped_item_key = $2, key_version = $3, revision = $4, state = $5, updated_at = $6\n               WHERE id = $7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Int4",
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f922b30073997bc3aa85ba0b31eb50dfda1c7c919df285fa7f1d152d380b5738"
+}

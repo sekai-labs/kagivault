@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO secret_versions (id, secret_id, version, envelope, wrapped_version_key, created_at)\n               VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "e79e1d06b396b351a8cb1fbf903f1cbc380a8c9485e4f9b36fecd711f987c73f"
+}

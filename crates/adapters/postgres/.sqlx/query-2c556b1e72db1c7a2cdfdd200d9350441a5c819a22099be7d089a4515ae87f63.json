@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts\n               SET email = $1, pending_email = $2, email_verified_at = $3, display_name = $4,\n                   status = $5, deletion_requested_at = $6, deleted_at = $7\n               WHERE id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2c556b1e72db1c7a2cdfdd200d9350441a5c819a22099be7d089a4515ae87f63"
+}

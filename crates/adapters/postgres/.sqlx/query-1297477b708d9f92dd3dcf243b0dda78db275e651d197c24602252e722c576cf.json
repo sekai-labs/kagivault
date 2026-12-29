@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE emergency_access_grants\n               SET grantor_id = $1, grantee_id = $2, wait_period_secs = $3, state = $4,\n                   initiated_at = $5, release_at = $6, approved_at = $7\n               WHERE id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1297477b708d9f92dd3dcf243b0dda78db275e651d197c24602252e722c576cf"
+}

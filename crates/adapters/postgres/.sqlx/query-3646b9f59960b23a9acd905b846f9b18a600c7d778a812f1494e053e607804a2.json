@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE two_factor_enrollments\n               SET id = $1, confirmed_at = $2, encrypted_material = $3, material_digest = $4,\n                   key_version = $5, removed_at = $6\n               WHERE account_id = $7 AND method = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Bytea",
+        "Bytea",
+        "Int4",
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3646b9f59960b23a9acd905b846f9b18a600c7d778a812f1494e053e607804a2"
+}

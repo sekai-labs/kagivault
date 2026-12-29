@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE recovery_enrollments\n               SET id = ?, recovery_file = ?, generation = ?, enrolled_at = ?, invalidated_at = ?, used_at = ?\n               WHERE account_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "27268081e387e072ed4b12e0c711d3a0e645fe1625965caabd868484870ccfeb"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM key_grants",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "714ca271204d8d7ec2170e3eca0696081489ff6bbf758c5957b2cc3bbcc27855"
+}

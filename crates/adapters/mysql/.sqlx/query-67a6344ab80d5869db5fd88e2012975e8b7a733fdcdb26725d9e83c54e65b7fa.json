@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO recovery_enrollments\n                   (account_id, id, recovery_file, generation, enrolled_at, invalidated_at, used_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "67a6344ab80d5869db5fd88e2012975e8b7a733fdcdb26725d9e83c54e65b7fa"
+}

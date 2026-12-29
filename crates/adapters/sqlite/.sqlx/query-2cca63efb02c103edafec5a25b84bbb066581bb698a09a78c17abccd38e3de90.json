@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, grantor_id, grantee_id, wait_period_secs, state,\n                      initiated_at, release_at, approved_at, created_at\n               FROM emergency_access_grants WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "grantor_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "grantor_id"
+          }
+        }
+      },
+      {
+        "name": "grantee_id",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "grantee_id"
+          }
+        }
+      },
+      {
+        "name": "wait_period_secs",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "wait_period_secs"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "initiated_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "initiated_at"
+          }
+        }
+      },
+      {
+        "name": "release_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "release_at"
+          }
+        }
+      },
+      {
+        "name": "approved_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "approved_at"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "emergency_access_grants",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "2cca63efb02c103edafec5a25b84bbb066581bb698a09a78c17abccd38e3de90"
+}

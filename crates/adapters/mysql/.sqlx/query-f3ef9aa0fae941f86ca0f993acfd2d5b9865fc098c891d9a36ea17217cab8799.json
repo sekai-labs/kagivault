@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO rotation_schedules (id, secret_id, interval_secs, next_rotation_at, last_rotated_at)\n                   VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f3ef9aa0fae941f86ca0f993acfd2d5b9865fc098c891d9a36ea17217cab8799"
+}

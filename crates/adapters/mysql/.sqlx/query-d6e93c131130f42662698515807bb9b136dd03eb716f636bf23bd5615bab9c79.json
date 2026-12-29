@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE invitations\n               SET email = ?, token_digest = ?, created_at = ?, expires_at = ?,\n                   accepted_at = ?, accepted_by = ?, revoked_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "d6e93c131130f42662698515807bb9b136dd03eb716f636bf23bd5615bab9c79"
+}

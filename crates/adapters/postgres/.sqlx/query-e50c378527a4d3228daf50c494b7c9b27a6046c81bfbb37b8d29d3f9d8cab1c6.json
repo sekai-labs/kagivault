@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO key_grants\n                   (id, organization_id, collection_id, recipient_account_id, grantor_account_id,\n                    key_version, payload, signature, created_at, revoked_at)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Bytea",
+        "Bytea",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e50c378527a4d3228daf50c494b7c9b27a6046c81bfbb37b8d29d3f9d8cab1c6"
+}

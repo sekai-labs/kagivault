@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE secret_projects SET name = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "9976676fe4d51fc08b2a4c091662bd44a86f42b74ca4d8e1cdf7175c04652487"
+}

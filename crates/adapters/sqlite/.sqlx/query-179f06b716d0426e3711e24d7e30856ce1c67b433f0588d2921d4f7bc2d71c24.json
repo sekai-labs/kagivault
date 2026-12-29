@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE emergency_access_grants\n               SET grantor_id = ?, grantee_id = ?, wait_period_secs = ?, state = ?,\n                   initiated_at = ?, release_at = ?, approved_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "179f06b716d0426e3711e24d7e30856ce1c67b433f0588d2921d4f7bc2d71c24"
+}

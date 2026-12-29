@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE org_policies SET enabled = ?, config_json = ?, updated_at = ?\n               WHERE organization_id = ? AND kind = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "3442016a4a2aef53464b717ee0332a7596f56c2eac9dd5c0357c5873a36181f2"
+}

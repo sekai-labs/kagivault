@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, organization_id, collection_id, recipient_account_id, grantor_account_id,\n                      key_version, payload, signature, created_at, revoked_at\n               FROM key_grants WHERE collection_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "organization_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "organization_id"
+          }
+        }
+      },
+      {
+        "name": "collection_id",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "collection_id"
+          }
+        }
+      },
+      {
+        "name": "recipient_account_id",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "recipient_account_id"
+          }
+        }
+      },
+      {
+        "name": "grantor_account_id",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "grantor_account_id"
+          }
+        }
+      },
+      {
+        "name": "key_version",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "name": "payload",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "payload"
+          }
+        }
+      },
+      {
+        "name": "signature",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "signature"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "revoked_at",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "key_grants",
+            "name": "revoked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d527b47ccd1cf36e8b80daa036b205302973aeaff83d938409330af0bc09ddf9"
+}

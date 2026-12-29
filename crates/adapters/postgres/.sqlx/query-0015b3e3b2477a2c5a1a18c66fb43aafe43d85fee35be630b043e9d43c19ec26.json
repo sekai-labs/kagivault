@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sessions\n                   (id, account_id, device_id, state, issued_at, last_seen_at,\n                    idle_expires_at, absolute_expires_at, idle_ttl,\n                    token_digest, step_up_at, rotated_from)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8",
+        "Bytea",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0015b3e3b2477a2c5a1a18c66fb43aafe43d85fee35be630b043e9d43c19ec26"
+}

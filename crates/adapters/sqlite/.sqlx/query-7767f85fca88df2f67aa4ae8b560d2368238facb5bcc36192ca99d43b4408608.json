@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE two_factor_enrollments\n               SET id = ?, confirmed_at = ?, encrypted_material = ?, material_digest = ?,\n                   key_version = ?, removed_at = ?\n               WHERE account_id = ? AND method = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "7767f85fca88df2f67aa4ae8b560d2368238facb5bcc36192ca99d43b4408608"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE org_invitations SET revoked_at = ?\n               WHERE organization_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d9775f4d3632dea4eac4bd9fe329aef818d8fe3b929a51e4ef19a7206314a212"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO attachments (id, item_id, blob_key, total_bytes, chunk_count, received_chunks, finalized, created_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "bfdae661fecaf458c25b8b57c4647ee6bf25b18d43312a4fb7a763e3c534c194"
+}

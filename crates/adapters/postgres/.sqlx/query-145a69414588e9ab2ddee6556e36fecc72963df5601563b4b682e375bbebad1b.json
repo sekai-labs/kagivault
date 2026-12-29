@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM personal_vaults",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "145a69414588e9ab2ddee6556e36fecc72963df5601563b4b682e375bbebad1b"
+}

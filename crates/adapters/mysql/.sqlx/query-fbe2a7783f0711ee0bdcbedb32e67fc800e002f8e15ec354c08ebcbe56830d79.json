@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM devices",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "fbe2a7783f0711ee0bdcbedb32e67fc800e002f8e15ec354c08ebcbe56830d79"
+}

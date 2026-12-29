@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM rotation_schedules",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "b6a646e44930aee73813e9ee2ee3f2b9cedad2da34aba7580395521c033fff45"
+}

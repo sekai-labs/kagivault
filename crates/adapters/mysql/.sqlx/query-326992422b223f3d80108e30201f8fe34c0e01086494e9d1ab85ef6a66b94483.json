@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM outbox_jobs",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "326992422b223f3d80108e30201f8fe34c0e01086494e9d1ab85ef6a66b94483"
+}

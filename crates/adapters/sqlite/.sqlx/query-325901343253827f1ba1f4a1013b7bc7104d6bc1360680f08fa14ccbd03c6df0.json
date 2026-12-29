@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM secret_versions",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "325901343253827f1ba1f4a1013b7bc7104d6bc1360680f08fa14ccbd03c6df0"
+}

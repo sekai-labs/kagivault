@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE outbox_jobs SET state = ?, attempts = ?, lease_owner = ?, lease_until = ?, available_at = ?\n               WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "e2f961704d147007e31e5ecdbb51f40161939813c742f771b992faf9901ee3e1"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO machine_identities\n                   (id, organization_id, name, token_digest, token_expires_at,\n                    scopes, last_used_at, revoked_at)\n                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "7f1d3bbb79154936affe4d983c7543b006759e38fcb296a004f41a41c97a2377"
+}

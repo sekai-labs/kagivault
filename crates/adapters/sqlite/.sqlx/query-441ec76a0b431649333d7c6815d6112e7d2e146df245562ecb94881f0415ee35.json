@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO collections (id, organization_id, encrypted_metadata, current_key_version, travel_safe, created_at)\n                   VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "441ec76a0b431649333d7c6815d6112e7d2e146df245562ecb94881f0415ee35"
+}

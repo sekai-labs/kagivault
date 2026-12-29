@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, account_id, method, confirmed_at, encrypted_material,\n                      material_digest, key_version, removed_at\n               FROM two_factor_enrollments WHERE account_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "method",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "name": "confirmed_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "confirmed_at"
+          }
+        }
+      },
+      {
+        "name": "encrypted_material",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "encrypted_material"
+          }
+        }
+      },
+      {
+        "name": "material_digest",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "material_digest"
+          }
+        }
+      },
+      {
+        "name": "key_version",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "name": "removed_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "two_factor_enrollments",
+            "name": "removed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "4e80bc1165080d118dd2ce0d28607ebde2b4c969f1c5eb330f98eeb3174d2786"
+}

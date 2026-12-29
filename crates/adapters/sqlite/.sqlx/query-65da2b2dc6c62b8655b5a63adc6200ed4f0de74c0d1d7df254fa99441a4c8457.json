@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE infra_secrets SET current_version = ?, latest_version = ?, updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "65da2b2dc6c62b8655b5a63adc6200ed4f0de74c0d1d7df254fa99441a4c8457"
+}

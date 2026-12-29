@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM machine_identities",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "12b50a9832239dc24122b29a40b21ecb2ae7fda6bb5d7126b0c6bfb1f94dea92"
+}

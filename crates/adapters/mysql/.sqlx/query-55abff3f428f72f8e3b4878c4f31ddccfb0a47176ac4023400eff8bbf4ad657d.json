@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE secret_environments SET name = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "55abff3f428f72f8e3b4878c4f31ddccfb0a47176ac4023400eff8bbf4ad657d"
+}

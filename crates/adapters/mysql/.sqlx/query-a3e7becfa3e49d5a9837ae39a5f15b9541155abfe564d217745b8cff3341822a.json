@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE rekey_requests SET id = ?, old_version = ?, new_version = ?, state = ?, completed_at = ?\n               WHERE collection_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "a3e7becfa3e49d5a9837ae39a5f15b9541155abfe564d217745b8cff3341822a"
+}

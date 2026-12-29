@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE personal_vaults SET wrapped_vault_key = ?, key_version = ?, travel_safe = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "63d9e2aefb365ec5e74d4894e80aed0ba3d36ad12835c06aa4d9db6a6fb44708"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO travel_mode_states (account_id, enabled, client_purge_acknowledged_at, updated_at)\n                   VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0313a6647b7fe9d8f9782e0144ed119d2fb45d3cb250cfaa8e24203c13f2a12d"
+}

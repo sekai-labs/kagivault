@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, account_id, wrapped_vault_key, key_version, travel_safe, created_at\n               FROM personal_vaults WHERE account_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "account_id",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "wrapped_vault_key",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "wrapped_vault_key"
+          }
+        }
+      },
+      {
+        "name": "key_version",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "name": "travel_safe",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "travel_safe"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "personal_vaults",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f2067467675d2e9c6c94b53633c388b9aee7e37a3dea00d8917a821302a797d9"
+}
