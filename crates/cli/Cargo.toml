@@ -1,0 +1,15 @@
+[package]
+name = "kagivault-cli"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kagivault-client = { path = "../client", version = "0.1.0" }
+kagivault-crypto = { path = "../crypto", version = "0.1.0" }
+kagivault-protocol = { path = "../protocol", version = "0.1.0" }
