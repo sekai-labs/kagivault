@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kagivault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: kagivault
+    volumes:
+      - kagivault_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kagivault -d kagivault"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kagivault:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KAGIVAULT_DEV_MODE: "false"
+      KAGIVAULT_PUBLIC_ORIGIN: https://${KAGIVAULT_DOMAIN:?KAGIVAULT_DOMAIN must be set}
+      KAGIVAULT_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      KAGIVAULT_DATABASE_URL: postgres://kagivault:${POSTGRES_PASSWORD}@postgres:5432/kagivault
+      KAGIVAULT_BIND_ADDR: 0.0.0.0:8080
+      KAGIVAULT_SESSION_IDLE_TTL: ${KAGIVAULT_SESSION_IDLE_TTL:-900}
+      KAGIVAULT_SESSION_ABSOLUTE_TTL: ${KAGIVAULT_SESSION_ABSOLUTE_TTL:-86400}
+      KAGIVAULT_SERVER_KEY_ID: ${KAGIVAULT_SERVER_KEY_ID:?KAGIVAULT_SERVER_KEY_ID must be set}
+      KAGIVAULT_SERVER_MASTER_KEY_FILE: /run/secrets/kagivault_master_key
+      KAGIVAULT_INVITE_ONLY: "true"
+      KAGIVAULT_ATTACHMENT_DIR: /var/lib/kagivault/attachments
+      KAGIVAULT_ATTACHMENT_QUOTA_BYTES: ${KAGIVAULT_ATTACHMENT_QUOTA_BYTES:-10737418240}
+      KAGIVAULT_MAIL_HOST: ${KAGIVAULT_MAIL_HOST:-}
+      KAGIVAULT_MAIL_PORT: ${KAGIVAULT_MAIL_PORT:-}
+      KAGIVAULT_MAIL_TLS_MODE: ${KAGIVAULT_MAIL_TLS_MODE:-starttls}
+      KAGIVAULT_MAIL_USERNAME: ${KAGIVAULT_MAIL_USERNAME:-}
+      KAGIVAULT_MAIL_PASSWORD: ${KAGIVAULT_MAIL_PASSWORD:-}
+      KAGIVAULT_MAIL_FROM: ${KAGIVAULT_MAIL_FROM:-}
+    secrets:
+      - kagivault_master_key
+    volumes:
+      - kagivault_attachments:/var/lib/kagivault/attachments
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      kagivault:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      KAGIVAULT_DOMAIN: ${KAGIVAULT_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+secrets:
+  kagivault_master_key:
+    file: ${KAGIVAULT_MASTER_KEY_HOST_FILE:-./secrets/master.key}
+
+volumes:
+  kagivault_pg_data:
+  kagivault_attachments:
+  caddy_data:
+  caddy_config:

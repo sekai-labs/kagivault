@@ -1,0 +1,4 @@
+{$KAGIVAULT_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy kagivault:8080
+}
