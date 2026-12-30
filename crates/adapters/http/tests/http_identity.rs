@@ -176,6 +176,30 @@ async fn register_login_cookie_csrf_origin_2fa_and_cross_account_404() {
         .unwrap();
     assert!(csp.contains("'wasm-unsafe-eval'"));
     assert!(csp.contains("frame-ancestors 'none'"));
+    assert!(!csp.contains("cdn.tailwindcss.com"));
+    assert!(!csp.contains("'unsafe-inline'"));
+
+    let css = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/app/assets/app.css")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(css.status(), StatusCode::OK);
+    assert!(
+        css.headers()
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("text/css")
+    );
+    let css_body = css.into_body().collect().await.unwrap().to_bytes();
+    assert!(String::from_utf8_lossy(&css_body).contains(".min-h-screen"));
 
     // 2. Register start + finish (invite-only)
     // Note: invitation_token in RegistrationStartRequest is SecretString; we pass raw bytes via header for finish

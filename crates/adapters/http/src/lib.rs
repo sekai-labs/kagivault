@@ -301,6 +301,7 @@ pub fn router(state: AppState) -> Router {
         .route("/login", get(handlers::pages::get_login_page))
         .route("/vault", get(handlers::pages::get_login_page))
         .route("/account", get(handlers::pages::get_account_page))
+        .route("/assets/app.css", get(handlers::pages::get_app_css))
         .route("/assets/app.js", get(handlers::pages::get_app_js))
         .route(
             "/assets/kagivault_web_wasm.js",

@@ -21,7 +21,7 @@ use crate::AppState;
 
 const SESSION_COOKIE_NAME: &str = "kagivault_session";
 const CSRF_HEADER_NAME: &str = "x-csrf-token";
-const STRICT_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const STRICT_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 
 pub(crate) async fn security_headers_and_origin(
     State(state): State<AppState>,

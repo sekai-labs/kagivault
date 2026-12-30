@@ -46,6 +46,15 @@ pub(crate) async fn get_app_js() -> Response {
         .into_response()
 }
 
+pub(crate) async fn get_app_css() -> Response {
+    (
+        StatusCode::OK,
+        [(CONTENT_TYPE, "text/css; charset=utf-8")],
+        include_str!("../../assets/app.css"),
+    )
+        .into_response()
+}
+
 pub(crate) async fn get_wasm_js() -> Response {
     serve_wasm_asset(
         "kagivault_web_wasm.js",
