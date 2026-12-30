@@ -298,31 +298,31 @@
   }
 
   .kv-btn {
-    @apply inline-flex min-h-10 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md border px-3.5 py-2 text-sm font-semibold leading-none transition-all duration-150 active:translate-y-px focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2.5 text-sm font-semibold leading-none shadow-sm transition-all duration-150 active:translate-y-px focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .kv-btn-primary {
-    @apply border-transparent bg-accent text-on-accent shadow-sm hover:bg-accent-hover;
+    @apply border-transparent bg-accent text-on-accent hover:bg-accent-hover hover:shadow-md;
   }
 
   .kv-btn-secondary {
-    @apply border-line-strong bg-surface text-ink shadow-sm hover:border-accent/60 hover:bg-sunken;
+    @apply border-line-strong bg-surface text-ink hover:border-accent/60 hover:bg-sunken;
   }
 
   .kv-btn-ghost {
-    @apply border-transparent bg-transparent text-ink-secondary hover:bg-sunken hover:text-ink;
+    @apply border-transparent bg-transparent text-ink-secondary shadow-none hover:bg-sunken hover:text-ink;
   }
 
   .kv-btn-danger {
-    @apply border-transparent bg-danger text-white shadow-sm hover:bg-danger-hover;
+    @apply border-transparent bg-danger text-white hover:bg-danger-hover;
   }
 
   .kv-btn-sm {
-    @apply min-h-8 px-3 py-1.5 text-xs;
+    @apply min-h-10 px-3.5 py-2 text-[13px];
   }
 
   .kv-btn-login {
-    @apply min-h-10 justify-between px-4 text-sm font-bold tracking-tight;
+    @apply min-h-12 justify-between px-5 text-[15px] font-bold tracking-tight;
   }
 
   .kv-btn-login-icon {
@@ -334,7 +334,7 @@
   }
 
   .kv-reveal-btn {
-    @apply min-h-10 shrink-0 px-3 text-xs;
+    @apply min-h-11 shrink-0 px-3.5 text-[13px];
   }
 
   .kv-reveal-btn[aria-pressed="true"] {
@@ -571,11 +571,15 @@
   }
 
   .kv-auth {
-    @apply flex min-h-screen flex-col bg-canvas text-ink;
+    @apply grid min-h-screen bg-canvas text-ink lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)];
+  }
+
+  .kv-auth-pane {
+    @apply flex min-h-screen min-w-0 flex-col;
   }
 
   .kv-auth-header {
-    @apply flex h-16 items-center justify-between gap-3 px-4 sm:px-6;
+    @apply flex w-full items-center justify-between gap-3 px-5 pb-1 pt-4 sm:px-8 lg:px-10;
   }
 
   .kv-auth-brand {
@@ -583,19 +587,81 @@
   }
 
   .kv-auth-brand-mark {
-    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink;
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-ink;
   }
 
   .kv-auth-brand-name {
-    @apply text-sm font-semibold tracking-tight text-ink;
+    @apply text-[15px] font-bold tracking-tight text-ink;
   }
 
   .kv-auth-main {
-    @apply mx-auto flex w-full max-w-[27.5rem] flex-1 flex-col justify-center px-4 pb-12 pt-2;
+    @apply mx-auto flex w-full min-w-0 max-w-[28rem] flex-1 flex-col justify-center px-5 pb-5 pt-2 sm:px-6;
   }
 
   .kv-auth-card {
-    @apply w-full rounded-xl border border-line bg-surface p-6 shadow-sm sm:p-8;
+    @apply w-full rounded-2xl border border-line-strong/60 bg-surface p-6 shadow-sm sm:p-7;
+  }
+
+  .kv-auth-footer {
+    @apply px-5 pb-4 pt-2 text-center sm:px-8;
+  }
+
+  .kv-auth-aside {
+    @apply relative hidden overflow-hidden border-nav-border bg-nav text-nav-ink lg:sticky lg:top-5 lg:m-5 lg:flex lg:h-[calc(100vh-2.5rem)] lg:flex-col lg:justify-between lg:rounded-[1.75rem] lg:border lg:p-10;
+    background-image:
+      radial-gradient(55% 45% at 12% 8%, rgb(var(--kv-accent) / 0.3), transparent 70%),
+      radial-gradient(45% 35% at 92% 100%, rgb(var(--kv-accent) / 0.12), transparent 70%);
+  }
+
+  .kv-auth-aside-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgb(var(--kv-nav-muted) / 0.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--kv-nav-muted) / 0.09) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse at 25% 35%, rgb(var(--kv-nav-ink)) 0%, transparent 75%);
+  }
+
+  .kv-auth-aside-mark {
+    @apply pointer-events-none absolute -right-12 top-28 z-0 h-80 w-80 text-nav-ink opacity-[0.06];
+  }
+
+  .kv-auth-aside-mark svg {
+    @apply h-full w-full;
+  }
+
+  .kv-auth-aside-content {
+    @apply relative z-10 max-w-[31rem];
+  }
+
+  .kv-auth-aside-kicker {
+    @apply font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-nav-muted;
+  }
+
+  .kv-auth-aside-title {
+    @apply mt-5 text-4xl font-semibold leading-[1.04] tracking-tightest text-nav-ink xl:text-[2.85rem];
+  }
+
+  .kv-auth-aside-body {
+    @apply mt-5 max-w-[44ch] text-sm leading-relaxed text-nav-muted;
+  }
+
+  .kv-auth-aside-facts {
+    @apply mt-10 grid max-w-[30rem] grid-cols-3 gap-4 border-t border-nav-border pt-5;
+  }
+
+  .kv-auth-aside-facts dt {
+    @apply font-mono text-[10px] uppercase tracking-[0.12em] text-nav-muted;
+  }
+
+  .kv-auth-aside-facts dd {
+    @apply mt-1 font-mono text-[11px] text-nav-ink;
+  }
+
+  .kv-auth-aside-rule {
+    @apply relative z-10 flex items-center justify-between gap-4 border-t border-nav-border pt-4 font-mono text-[10px] uppercase tracking-[0.12em] text-nav-muted;
   }
 
   .kv-auth-eyebrow {
@@ -615,7 +681,7 @@
   }
 
   .kv-auth-tab {
-    @apply inline-flex min-h-9 items-center justify-center rounded-md px-3 py-1.5 text-sm font-semibold text-ink-muted transition-colors hover:text-ink;
+    @apply inline-flex min-h-10 items-center justify-center rounded-md px-3 py-2 text-sm font-semibold text-ink-muted transition-colors hover:text-ink;
   }
 
   .kv-auth-tab[aria-selected="true"] {
@@ -639,7 +705,15 @@
   }
 
   .kv-auth-note {
-    @apply mt-4 flex items-start gap-2 text-xs leading-relaxed text-ink-muted;
+    @apply inline-flex items-center justify-center gap-2 text-xs leading-relaxed text-ink-muted;
+  }
+
+  .kv-auth .kv-input {
+    @apply min-h-11 px-3.5 text-[15px];
+  }
+
+  .kv-auth .kv-label {
+    @apply mb-1.5 text-[13px] font-semibold;
   }
 
   .kv-kit {

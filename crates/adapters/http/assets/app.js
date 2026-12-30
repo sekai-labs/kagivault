@@ -339,6 +339,7 @@ function setAuthMode(mode, opts = {}) {
   resetReveal("kv-secret-key", "kv-reveal-secret");
   setHidden($("register-fields"), !register);
   setHidden($("register-confirm-field"), !register);
+  setHidden($("secret-key-actions"), !register);
   setHidden($("kv-gen-key"), !register);
   setHidden($("invite-field"), !register || !inviteOnly);
   setHidden($("kv-resend-verification"), register);
