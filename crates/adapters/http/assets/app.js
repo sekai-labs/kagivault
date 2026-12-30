@@ -100,18 +100,32 @@ function setFieldError(input, errorEl, message) {
 function setBusy(button, busy, label) {
   if (!button) return;
   if (busy) {
-    if (!button.dataset.busyLabel) button.dataset.busyLabel = button.textContent;
+    if (button.getAttribute("aria-busy") !== "true") {
+      button.dataset.busyHtml = button.innerHTML;
+    }
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
     const spinner = document.createElement("span");
     spinner.className = "kv-spinner";
     spinner.setAttribute("aria-hidden", "true");
-    button.replaceChildren(spinner, document.createTextNode(label || ""));
+    const text = document.createElement("span");
+    text.textContent = label || "";
+    button.replaceChildren(spinner, text);
   } else {
     button.disabled = false;
     button.removeAttribute("aria-busy");
-    button.textContent = button.dataset.busyLabel || button.textContent;
+    if (button.dataset.busyHtml !== undefined) {
+      button.innerHTML = button.dataset.busyHtml;
+      delete button.dataset.busyHtml;
+    }
   }
+}
+
+function setButtonLabel(button, label) {
+  if (!button) return;
+  const target = button.querySelector("[data-button-label]");
+  if (target) target.textContent = label;
+  else button.textContent = label;
 }
 
 async function apiRequest(method, path, body, extraHeaders = {}) {
@@ -195,11 +209,20 @@ async function copyText(text) {
 async function copyWithFeedback(button, text, banner = null) {
   const ok = await copyText(text);
   if (button) {
-    if (!button.dataset.copyLabel) button.dataset.copyLabel = button.textContent;
+    const feedback = ok ? "Copied" : "Copy failed";
+    const label = button.querySelector("[data-button-label]");
+    const setText = (value) => {
+      const target = button.querySelector("[data-button-label]");
+      if (target) target.textContent = value;
+      else button.textContent = value;
+    };
+    if (!button.dataset.copyLabel) {
+      button.dataset.copyLabel = label ? label.textContent : button.textContent;
+    }
     if (button.dataset.copyTimer) clearTimeout(Number(button.dataset.copyTimer));
-    button.textContent = ok ? "Copied" : "Copy failed";
+    setText(feedback);
     const timer = setTimeout(() => {
-      if (button.isConnected) button.textContent = button.dataset.copyLabel;
+      if (button.isConnected) setText(button.dataset.copyLabel);
       delete button.dataset.copyTimer;
     }, 1200);
     button.dataset.copyTimer = String(timer);
@@ -257,7 +280,10 @@ async function getSessionInfo() {
 function setPasswordReveal(input, button, show) {
   if (!input || !button) return;
   input.type = show ? "text" : "password";
-  button.textContent = show ? "Hide" : "Show";
+  const text = show ? "Hide" : "Show";
+  const target = button.querySelector("[data-reveal-label]");
+  if (target) target.textContent = text;
+  else button.textContent = text;
   button.setAttribute("aria-pressed", show ? "true" : "false");
   const label = show ? button.dataset.labelHide : button.dataset.labelShow;
   if (label) button.setAttribute("aria-label", label);
@@ -330,7 +356,7 @@ function setAuthMode(mode, opts = {}) {
   $("auth-subtitle").textContent = register
     ? "Choose a master password and generate a Secret Key. Both are required to unlock your vault."
     : "Use your master password and Secret Key to decrypt your vault in this browser.";
-  $("kv-submit").textContent = register ? "Create account" : "Log in";
+  setButtonLabel($("kv-submit"), register ? "Create account" : "Log in");
   $("kv-password").setAttribute("autocomplete", register ? "new-password" : "current-password");
   $("kv-invite").required = register && inviteOnly;
   if (register && wasmReady) {

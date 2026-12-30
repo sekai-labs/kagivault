@@ -298,15 +298,15 @@
   }
 
   .kv-btn {
-    @apply inline-flex min-h-9 items-center justify-center gap-2 rounded-md border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-10 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md border px-3.5 py-2 text-sm font-semibold leading-none transition-all duration-150 active:translate-y-px focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .kv-btn-primary {
-    @apply border-transparent bg-accent text-on-accent hover:bg-accent-hover;
+    @apply border-transparent bg-accent text-on-accent shadow-sm hover:bg-accent-hover;
   }
 
   .kv-btn-secondary {
-    @apply border-line-strong bg-surface text-ink hover:bg-sunken;
+    @apply border-line-strong bg-surface text-ink shadow-sm hover:border-accent/60 hover:bg-sunken;
   }
 
   .kv-btn-ghost {
@@ -314,11 +314,35 @@
   }
 
   .kv-btn-danger {
-    @apply border-transparent bg-danger text-white hover:bg-danger-hover;
+    @apply border-transparent bg-danger text-white shadow-sm hover:bg-danger-hover;
   }
 
   .kv-btn-sm {
-    @apply min-h-8 px-2.5 py-1.5 text-xs;
+    @apply min-h-8 px-3 py-1.5 text-xs;
+  }
+
+  .kv-btn-login {
+    @apply min-h-10 justify-between px-4 text-sm font-bold tracking-tight;
+  }
+
+  .kv-btn-login-icon {
+    @apply h-4 w-4 shrink-0 transition-transform duration-150;
+  }
+
+  .kv-btn-login:hover .kv-btn-login-icon {
+    transform: translateX(2px);
+  }
+
+  .kv-reveal-btn {
+    @apply min-h-10 shrink-0 px-3 text-xs;
+  }
+
+  .kv-reveal-btn[aria-pressed="true"] {
+    @apply border-accent bg-accent-soft text-accent-ink hover:border-accent hover:bg-accent-soft;
+  }
+
+  .kv-reveal-icon {
+    @apply h-4 w-4 shrink-0;
   }
 
   .kv-label {
@@ -599,7 +623,7 @@
   }
 
   .kv-auth-field-row {
-    @apply flex items-start gap-2;
+    @apply flex items-stretch gap-2;
   }
 
   .kv-auth-field-row .kv-input {

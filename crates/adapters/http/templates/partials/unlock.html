@@ -35,7 +35,10 @@
           <label for="kv-unlock-password" class="kv-label">Master password</label>
           <div class="kv-auth-field-row">
             <input id="kv-unlock-password" type="password" autocomplete="current-password" class="kv-input" aria-describedby="kv-unlock-password-error">
-            <button id="kv-unlock-reveal-password" class="kv-btn kv-btn-secondary kv-btn-sm" type="button" aria-pressed="false" data-label-show="Show master password" data-label-hide="Hide master password" aria-label="Show master password">Show</button>
+            <button id="kv-unlock-reveal-password" class="kv-btn kv-btn-secondary kv-btn-sm kv-reveal-btn" type="button" aria-pressed="false" data-label-show="Show master password" data-label-hide="Hide master password" aria-label="Show master password">
+              <svg class="kv-reveal-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+              <span data-reveal-label>Show</span>
+            </button>
           </div>
           <span id="kv-unlock-password-error" class="kv-error hidden" role="alert"></span>
         </div>
@@ -43,11 +46,17 @@
           <label for="kv-unlock-secret-key" class="kv-label">Secret key</label>
           <div class="kv-auth-field-row">
             <input id="kv-unlock-secret-key" type="password" autocomplete="off" spellcheck="false" class="kv-input kv-mono" aria-describedby="kv-unlock-secret-key-error">
-            <button id="kv-unlock-reveal-secret" class="kv-btn kv-btn-secondary kv-btn-sm" type="button" aria-pressed="false" data-label-show="Show secret key" data-label-hide="Hide secret key" aria-label="Show secret key">Show</button>
+            <button id="kv-unlock-reveal-secret" class="kv-btn kv-btn-secondary kv-btn-sm kv-reveal-btn" type="button" aria-pressed="false" data-label-show="Show secret key" data-label-hide="Hide secret key" aria-label="Show secret key">
+              <svg class="kv-reveal-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+              <span data-reveal-label>Show</span>
+            </button>
           </div>
           <span id="kv-unlock-secret-key-error" class="kv-error hidden" role="alert"></span>
         </div>
-        <button id="kv-unlock-submit" class="kv-btn kv-btn-primary w-full" type="submit">Unlock vault</button>
+        <button id="kv-unlock-submit" class="kv-btn kv-btn-primary kv-btn-login w-full" type="submit">
+          <svg class="kv-btn-login-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-button-label>Unlock vault</span>
+        </button>
         <button id="kv-unlock-signout" class="kv-btn kv-btn-ghost w-full" type="button">Not you? Sign out</button>
       </form>
     </div>
