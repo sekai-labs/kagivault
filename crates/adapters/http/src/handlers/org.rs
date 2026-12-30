@@ -37,12 +37,30 @@ struct OrgTemplate {
     name: String,
     status: String,
     audit_count: usize,
+    active_nav: &'static str,
+    user_email: String,
+    user_initial: String,
+    preview: bool,
 }
 
 #[derive(Template)]
 #[template(path = "orgs.html")]
 struct OrgsTemplate {
     email: String,
+    active_nav: &'static str,
+    user_email: String,
+    user_initial: String,
+    preview: bool,
+}
+
+fn sidebar_identity(email: &str) -> (String, String) {
+    let handle = email.split('@').next().unwrap_or("").to_owned();
+    let initial = handle
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_default();
+    (handle, initial)
 }
 
 pub(crate) async fn get_orgs_page(
@@ -68,8 +86,14 @@ pub(crate) async fn get_orgs_page(
         .await
         .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
         .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?;
+    let email = account.email().as_str().to_owned();
+    let (user_email, user_initial) = sidebar_identity(&email);
     let tpl = OrgsTemplate {
-        email: account.email().as_str().to_owned(),
+        email,
+        active_nav: "orgs",
+        user_email,
+        user_initial,
+        preview: false,
     };
     Ok(Html(
         tpl.render()
@@ -345,6 +369,19 @@ pub(crate) async fn get_org_page(
                 resp
             }
         })?;
+    let mut account_uow = state
+        .uow_factory
+        .begin()
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    let account = account_uow
+        .get_account(auth.session.account_id())
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+        .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?;
+    let account_email = account.email().as_str().to_owned();
+    drop(account_uow);
+    let (user_email, user_initial) = sidebar_identity(&account_email);
     let org_factory = state
         .org_factory
         .as_ref()
@@ -369,6 +406,10 @@ pub(crate) async fn get_org_page(
         name: org.name().as_str().to_owned(),
         status: org.status().as_str().to_owned(),
         audit_count: events.len(),
+        active_nav: "orgs",
+        user_email,
+        user_initial,
+        preview: false,
     };
     Ok(Html(
         tpl.render()

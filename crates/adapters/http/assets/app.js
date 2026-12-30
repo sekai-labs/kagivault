@@ -1495,19 +1495,19 @@ function renderOrgAudit(events) {
   list.replaceChildren();
   if (!events || events.length === 0) {
     const li = document.createElement("li");
-    li.className = "px-3 py-10 text-center text-sm text-[#606d91]";
+    li.className = "kv-vault-list-empty rounded-xl border border-dashed border-line";
     li.textContent = "No audit events yet.";
     list.appendChild(li);
     return;
   }
   for (const event of events) {
     const li = document.createElement("li");
-    li.className = "rounded-md border border-[#d5dde8] bg-white px-4 py-3 text-sm shadow-sm";
+    li.className = "rounded-xl border border-line bg-sunken/40 px-4 py-3 text-sm";
     const title = document.createElement("div");
-    title.className = "text-sm font-semibold text-[#1b2029]";
+    title.className = "text-sm font-semibold text-ink";
     title.textContent = `${event.action} · ${event.outcome}`;
     const meta = document.createElement("div");
-    meta.className = "text-xs text-[#606d91]";
+    meta.className = "mt-1 text-xs text-ink-muted";
     meta.textContent = `${formatTimestamp(event.occurredAt)} · Actor: ${
       event.actorAccountId || "system"
     }${event.subjectId ? ` · Subject: ${event.subjectId}` : ""}`;
@@ -1543,7 +1543,7 @@ async function initOrganizationPage() {
       return;
     }
     const button = $("org-invite-submit");
-    button.disabled = true;
+    setBusy(button, true, "Sending…");
     try {
       const data = await apiPost(`/api/v1/orgs/${orgId}/invitations`, {
         email,
@@ -1563,7 +1563,7 @@ async function initOrganizationPage() {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not invite the member."), "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
   $("org-group-form")?.addEventListener("submit", async (event) => {
@@ -1575,7 +1575,7 @@ async function initOrganizationPage() {
       return;
     }
     const button = $("org-group-submit");
-    button.disabled = true;
+    setBusy(button, true, "Creating…");
     try {
       await apiPost(`/api/v1/orgs/${orgId}/groups`, { name });
       $("org-group-name").value = "";
@@ -1585,7 +1585,7 @@ async function initOrganizationPage() {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not create the group."), "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
   $("org-policy-form")?.addEventListener("submit", async (event) => {
@@ -1599,7 +1599,7 @@ async function initOrganizationPage() {
       return;
     }
     const button = $("org-policy-submit");
-    button.disabled = true;
+    setBusy(button, true, "Saving…");
     try {
       await apiPost(`/api/v1/orgs/${orgId}/policies`, {
         kind: $("org-policy-kind").value,
@@ -1612,7 +1612,7 @@ async function initOrganizationPage() {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not save the policy."), "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
   $("org-offboard-form")?.addEventListener("submit", async (event) => {
@@ -1626,7 +1626,7 @@ async function initOrganizationPage() {
     }
     if (!window.confirm("Offboard this member from the organization?")) return;
     const button = $("org-offboard-submit");
-    button.disabled = true;
+    setBusy(button, true, "Offboarding…");
     try {
       await apiPost(`/api/v1/orgs/${orgId}/offboard`, { accountId, email });
       $("org-offboard-account").value = "";
@@ -1637,14 +1637,19 @@ async function initOrganizationPage() {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not offboard the member."), "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
   $("org-copy-id")?.addEventListener("click", () => {
     copyWithFeedback($("org-copy-id"), orgId, banner);
   });
-  $("org-sign-out")?.addEventListener("click", async () => {
+  const signOut = async () => {
     await logoutServer();
+    window.location.href = "/app/vault";
+  };
+  $("org-sign-out")?.addEventListener("click", signOut);
+  $("kv-sign-out")?.addEventListener("click", signOut);
+  $("kv-lock")?.addEventListener("click", () => {
     window.location.href = "/app/vault";
   });
 }
@@ -1663,13 +1668,14 @@ async function initOrgsPage() {
   $("org-create-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     clearBanner(banner);
+    clearFieldErrors($("org-create-form"));
     const name = $("org-create-name").value.trim();
     if (!name) {
       setFieldError($("org-create-name"), $("org-create-name-error"), "Enter an organization name.");
       return;
     }
     const button = $("org-create-submit");
-    button.disabled = true;
+    setBusy(button, true, "Creating…");
     try {
       const org = await apiPost("/api/v1/orgs", { name });
       const result = $("org-create-result");
@@ -1680,7 +1686,7 @@ async function initOrgsPage() {
       const actions = document.createElement("div");
       actions.className = "mt-3 flex flex-wrap gap-2";
       const link = document.createElement("a");
-      link.className = `${BTN_PRIMARY} ${BTN_SMALL}`;
+      link.className = "kv-btn kv-btn-primary kv-btn-sm";
       link.href = `/app/orgs/${org.id}`;
       link.textContent = "Open organization";
       actions.appendChild(link);
@@ -1693,22 +1699,27 @@ async function initOrgsPage() {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not create the organization."), "error");
     } finally {
-      button.disabled = false;
+      setBusy(button, false);
     }
   });
   $("org-open-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const raw = $("org-open-id").value.trim();
     if (!raw) return;
-    const match = raw.match(/[0-9a-fA-F-]{36}/);
-    if (!match) {
+    const candidate = raw.replace(/^.*\/app\/orgs\//, "").replace(/[/?#].*$/, "");
+    if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(candidate)) {
       showBanner(banner, "Enter a valid organization ID or link.", "error");
       return;
     }
-    window.location.href = `/app/orgs/${match[0]}`;
+    window.location.href = `/app/orgs/${candidate}`;
   });
-  $("orgs-sign-out").addEventListener("click", async () => {
+  const signOut = async () => {
     await logoutServer();
+    window.location.href = "/app/vault";
+  };
+  $("orgs-sign-out").addEventListener("click", signOut);
+  $("kv-sign-out")?.addEventListener("click", signOut);
+  $("kv-lock")?.addEventListener("click", () => {
     window.location.href = "/app/vault";
   });
 }
