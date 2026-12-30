@@ -1294,7 +1294,7 @@ function appendCopyAction(container, text, label) {
   actions.className = "mt-3 flex flex-wrap gap-2";
   const button = document.createElement("button");
   button.type = "button";
-  button.className = `${BTN_SECONDARY} ${BTN_SMALL}`;
+  button.className = "kv-btn kv-btn-secondary kv-btn-sm";
   button.textContent = label;
   button.addEventListener("click", () => copyWithFeedback(button, text, $("acct-banner")));
   actions.appendChild(button);
@@ -1313,7 +1313,7 @@ function renderSessions(sessions) {
   const banner = $("acct-banner");
   if (!sessions || sessions.length === 0) {
     const li = document.createElement("li");
-    li.className = "px-3 py-10 text-center text-sm text-[#606d91]";
+    li.className = "kv-vault-list-empty rounded-xl border border-dashed border-line";
     li.textContent = "No active sessions.";
     list.appendChild(li);
     return;
@@ -1321,27 +1321,27 @@ function renderSessions(sessions) {
   for (const session of sessions) {
     const li = document.createElement("li");
     li.className =
-      "item-card flex flex-col gap-3 rounded-md border border-[#d5dde8] bg-white px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between" +
-      (session.current ? " border-[#175ddc] ring-1 ring-[#175ddc]/20" : "");
+      "flex flex-col gap-3 rounded-xl border px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between " +
+      (session.current ? "border-accent bg-accent-soft/40" : "border-line bg-sunken/40");
     li.dataset.sessionId = session.sessionId;
     const title = document.createElement("div");
-    title.className = "text-sm font-semibold text-[#1b2029]";
+    title.className = "text-sm font-semibold text-ink";
     title.textContent = session.current ? "Current session" : `Session ${session.sessionId.slice(0, 8)}`;
     const meta = document.createElement("div");
-    meta.className = "text-xs text-[#606d91]";
+    meta.className = "mt-1 text-xs text-ink-muted";
     meta.textContent = `State: ${session.state} · Created: ${formatTimestamp(
       session.createdAt
     )} · Last seen: ${formatTimestamp(session.lastSeenAt)}`;
     const actions = document.createElement("div");
-    actions.className = "mt-3 flex flex-wrap gap-2";
+    actions.className = "flex flex-wrap gap-2";
     const revoke = document.createElement("button");
     revoke.type = "button";
-    revoke.className = `${BTN_DANGER} ${BTN_SMALL}`;
+    revoke.className = "kv-btn kv-btn-danger kv-btn-sm";
     revoke.textContent = "Revoke";
     revoke.disabled = session.state !== "active";
     revoke.addEventListener("click", async () => {
-      revoke.disabled = true;
       clearBanner(banner);
+      setBusy(revoke, true, "Revoking…");
       try {
         await apiPost("/api/v1/auth/session/revoke", { sessionId: session.sessionId });
         showBanner(banner, "Session revoked.", "ok");
@@ -1351,9 +1351,10 @@ function renderSessions(sessions) {
         }
         await loadAccountSessions();
       } catch (err) {
-        revoke.disabled = false;
         if (redirectUnauthorized(err)) return;
         showBanner(banner, errorMessage(err, "Failed to revoke the session."), "error");
+      } finally {
+        setBusy(revoke, false);
       }
     });
     actions.appendChild(revoke);
@@ -1391,7 +1392,7 @@ async function handleEnrollStart() {
   clearEnrollmentResults();
   const method = $("acct-enroll-method").value;
   const button = $("acct-enroll-start");
-  button.disabled = true;
+  setBusy(button, true, "Starting…");
   try {
     const data = await apiPost("/api/v1/auth/2fa/enroll", { method });
     if (method === "totp") {
@@ -1419,7 +1420,7 @@ async function handleEnrollStart() {
     if (redirectUnauthorized(err)) return;
     showBanner(banner, errorMessage(err, "Could not start enrollment."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -1434,7 +1435,7 @@ async function handleEnrollVerify(event) {
     return;
   }
   const button = $("acct-enroll-verify");
-  button.disabled = true;
+  setBusy(button, true, "Confirming…");
   try {
     const session = await apiGet("/api/v1/auth/session");
     csrfToken = session.csrfToken || csrfToken;
@@ -1451,7 +1452,7 @@ async function handleEnrollVerify(event) {
     if (redirectUnauthorized(err)) return;
     showBanner(banner, errorMessage(err, "Verification failed."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -1468,7 +1469,7 @@ async function initAccountPage() {
   }
   $("acct-enroll-start").addEventListener("click", handleEnrollStart);
   $("acct-enroll-verify-form").addEventListener("submit", handleEnrollVerify);
-  $("acct-sign-out").addEventListener("click", async () => {
+  const signOut = async () => {
     if (!csrfToken) {
       try {
         const session = await apiGet("/api/v1/auth/session");
@@ -1479,6 +1480,11 @@ async function initAccountPage() {
     }
     await logoutServer();
     resetLocalState();
+    window.location.href = "/app/vault";
+  };
+  $("acct-sign-out")?.addEventListener("click", signOut);
+  $("kv-sign-out")?.addEventListener("click", signOut);
+  $("kv-lock")?.addEventListener("click", () => {
     window.location.href = "/app/vault";
   });
 }

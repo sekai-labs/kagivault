@@ -28,6 +28,10 @@ struct AccountTemplate {
     email: String,
     status: String,
     session_count: usize,
+    active_nav: &'static str,
+    user_email: String,
+    user_initial: String,
+    preview: bool,
 }
 
 #[derive(Template)]
@@ -159,10 +163,21 @@ pub(crate) async fn get_account_page(
         .iter()
         .filter(|s| s.state() == SessionState::Active)
         .count();
+    let email = account.email().as_str().to_owned();
+    let handle = email.split('@').next().unwrap_or("").to_owned();
+    let initial = handle
+        .chars()
+        .next()
+        .map(|ch| ch.to_uppercase().to_string())
+        .unwrap_or_default();
     let tpl = AccountTemplate {
-        email: account.email().as_str().to_owned(),
+        email,
         status: account.status().as_str().to_owned(),
         session_count: active_count,
+        active_nav: "account",
+        user_email: handle,
+        user_initial: initial,
+        preview: false,
     };
     Ok(Html(
         tpl.render()

@@ -468,6 +468,16 @@
     @apply block overflow-x-auto rounded-md border border-line bg-sunken px-3 py-2.5 font-mono text-xs leading-relaxed text-ink;
   }
 
+  .kv-code pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .kv-code .kv-btn {
+    @apply font-sans;
+  }
+
   .kv-swatch {
     @apply flex items-center gap-3 rounded-md border border-line bg-surface p-3;
   }

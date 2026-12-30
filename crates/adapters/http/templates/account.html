@@ -1,95 +1,98 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kagivault — Account</title>
-  <link rel="stylesheet" href="/app/assets/app.css">
-</head>
-<body class="min-h-screen bg-[#f3f6f9] font-sans text-[#1b2029] antialiased">
-  <header class="flex h-14 items-center justify-between bg-[#175ddc] px-4 text-white shadow-sm sm:px-6">
-    <a href="/app/vault" class="flex items-center gap-2.5">
-      <span class="flex h-8 w-8 items-center justify-center rounded-md bg-white/15 text-white" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/></svg>
-      </span>
-      <span class="text-base font-semibold tracking-tight">Kagivault</span>
-    </a>
-    <nav class="flex items-center gap-2 text-sm">
-      <a class="rounded-md px-2.5 py-1.5 font-medium text-white/90 transition hover:bg-white/10 hover:text-white" href="/app/vault">My vault</a>
-      <a class="rounded-md bg-white/15 px-2.5 py-1.5 font-semibold text-white" href="/app/account">Account</a>
-      <a class="rounded-md px-2.5 py-1.5 font-medium text-white/90 transition hover:bg-white/10 hover:text-white" href="/app/orgs">Organizations</a>
-      <button id="acct-sign-out" class="ml-1 rounded-md border border-white/30 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white" type="button">Sign out</button>
-    </nav>
-  </header>
+{% extends "layout.html" %}
 
-  <main class="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8" data-page="account">
-    <div class="mb-5">
-      <p class="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#175ddc]">Settings</p>
-      <h1 class="mt-1 text-2xl font-semibold tracking-tight text-[#1b2029]">Account</h1>
-      <p class="mt-1 text-sm text-[#606d91]">Manage your sessions and two-step login methods.</p>
-    </div>
+{% block title %}Account — Kagivault{% endblock %}
+{% block topbar_context %}Account{% endblock %}
 
-    <div id="acct-banner" class="hidden mb-4 rounded-md border px-4 py-3 text-sm font-medium" role="status" aria-live="polite"></div>
+{% block page_title %}Account{% endblock %}
+{% block page_subtitle %}Manage your profile, active sessions, and two-step login methods.{% endblock %}
 
-    <div class="grid gap-4">
-      <section class="rounded-lg border border-[#d5dde8] bg-white p-5 shadow-sm sm:p-6">
-        <h2 class="text-lg font-semibold tracking-tight text-[#1b2029]">Profile</h2>
-        <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-          <div class="rounded-md border border-[#e6ecf2] bg-[#f3f6f9] px-4 py-3">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide text-[#606d91]">Signed in as</dt>
-            <dd class="mt-1 break-all font-medium text-[#1b2029]">{{ email }}</dd>
-          </div>
-          <div class="rounded-md border border-[#e6ecf2] bg-[#f3f6f9] px-4 py-3">
-            <dt class="text-[11px] font-semibold uppercase tracking-wide text-[#606d91]">Account status</dt>
-            <dd class="mt-1 font-medium capitalize text-[#1b2029]">{{ status }}</dd>
-          </div>
-        </dl>
-        <p class="mt-3 text-sm text-[#606d91]">Active sessions: <span class="font-semibold text-[#1b2029]">{{ session_count }}</span></p>
-      </section>
+{% block page_actions %}
+<button id="acct-sign-out" class="kv-btn kv-btn-secondary" type="button">Sign out</button>
+{% endblock %}
 
-      <section class="rounded-lg border border-[#d5dde8] bg-white p-5 shadow-sm sm:p-6">
-        <h2 class="text-lg font-semibold tracking-tight text-[#1b2029]">Sessions</h2>
-        <p class="mt-1 text-sm text-[#606d91]">Review active sessions and revoke any you no longer use.</p>
-        <ul id="acct-sessions" class="mt-4 space-y-2"></ul>
-      </section>
+{% block content %}
+<div data-page="account" class="grid gap-5">
+  <div id="acct-banner" class="kv-alert hidden" role="status" aria-live="polite"></div>
 
-      <section class="rounded-lg border border-[#d5dde8] bg-white p-5 shadow-sm sm:p-6">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-semibold tracking-tight text-[#1b2029]">Two-step login</h2>
-            <p class="mt-1 text-sm text-[#606d91]">Add an authenticator app or recover access with one-time codes.</p>
-          </div>
-          <span class="rounded-full border border-[#d5dde8] bg-[#f3f6f9] px-3 py-1 text-xs text-[#606d91]">Active methods: <span id="acct-2fa-status" class="font-semibold text-[#1b2029]">Loading…</span></span>
+  <section class="kv-card">
+    <div class="kv-card-head">
+      <div class="flex items-center gap-3">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.7"/><path d="M5 20c.7-3.2 3.4-5 7-5s6.3 1.8 7 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </span>
+        <div>
+          <h2 class="kv-card-title">Profile</h2>
+          <p class="kv-card-desc">Account identity and current status.</p>
         </div>
-
-        <div class="mt-5 rounded-md border border-[#e6ecf2] bg-[#f3f6f9] p-4">
-          <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <div>
-              <label for="acct-enroll-method" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Enrollment method</label>
-              <select id="acct-enroll-method" class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                <option value="totp">Authenticator app (TOTP)</option>
-                <option value="recovery_code">Recovery codes</option>
-              </select>
-            </div>
-            <button id="acct-enroll-start" class="inline-flex items-center justify-center rounded-md bg-[#175ddc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1a41ac] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2" type="button">Start enrollment</button>
-          </div>
-        </div>
-
-        <div id="acct-enroll-result" class="hidden mt-4 rounded-md border border-[#d5dde8] bg-[#f3f6f9] p-4 font-mono text-xs leading-relaxed text-[#1b2029]"></div>
-
-        <form novalidate id="acct-enroll-verify-form" class="hidden mt-4 space-y-3">
-          <div>
-            <label for="acct-enroll-code" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Authenticator code</label>
-            <input id="acct-enroll-code" type="text" inputmode="numeric" autocomplete="one-time-code" required class="w-full max-w-sm rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 font-mono text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-          </div>
-          <button id="acct-enroll-verify" class="inline-flex items-center justify-center rounded-md bg-[#175ddc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1a41ac] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2 disabled:opacity-50" type="submit">Confirm enrollment</button>
-        </form>
-
-        <div id="acct-recovery-codes" class="hidden mt-4 rounded-md border border-[#d5dde8] bg-[#f3f6f9] p-4 font-mono text-xs leading-relaxed text-[#1b2029]"></div>
-      </section>
+      </div>
+      <span class="kv-badge kv-badge-accent capitalize">{{ status }}</span>
     </div>
-  </main>
+    <div class="kv-card-body">
+      <dl class="grid gap-3 sm:grid-cols-3">
+        <div class="rounded-xl border border-line bg-sunken/60 px-4 py-3">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Signed in as</dt>
+          <dd class="mt-1 break-all text-sm font-medium text-ink">{{ email }}</dd>
+        </div>
+        <div class="rounded-xl border border-line bg-sunken/60 px-4 py-3">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Account status</dt>
+          <dd class="mt-1 text-sm font-medium capitalize text-ink">{{ status }}</dd>
+        </div>
+        <div class="rounded-xl border border-line bg-sunken/60 px-4 py-3">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Active sessions</dt>
+          <dd class="mt-1 text-sm font-semibold tabular-nums text-ink">{{ session_count }}</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
 
-  <script type="module" src="/app/assets/app.js"></script>
-</body>
-</html>
+  <section class="kv-card">
+    <div class="kv-card-head">
+      <div>
+        <h2 class="kv-card-title">Sessions</h2>
+        <p class="kv-card-desc">Review active sessions and revoke any you no longer use.</p>
+      </div>
+    </div>
+    <div class="kv-card-body">
+      <ul id="acct-sessions" class="space-y-3"></ul>
+    </div>
+  </section>
+
+  <section class="kv-card">
+    <div class="kv-card-head">
+      <div>
+        <h2 class="kv-card-title">Two-step login</h2>
+        <p class="kv-card-desc">Add an authenticator app or recover access with one-time codes.</p>
+      </div>
+      <span class="kv-badge kv-badge-neutral">Active methods: <span id="acct-2fa-status" class="ml-1 font-semibold text-ink">Loading…</span></span>
+    </div>
+    <div class="kv-card-body space-y-4">
+      <div class="rounded-xl border border-line bg-sunken/60 p-4">
+        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div>
+            <label for="acct-enroll-method" class="kv-label">Enrollment method</label>
+            <select id="acct-enroll-method" class="kv-select">
+              <option value="totp">Authenticator app (TOTP)</option>
+              <option value="recovery_code">Recovery codes</option>
+            </select>
+          </div>
+          <button id="acct-enroll-start" class="kv-btn kv-btn-primary" type="button">Start enrollment</button>
+        </div>
+      </div>
+
+      <div id="acct-enroll-result" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+
+      <form novalidate id="acct-enroll-verify-form" class="hidden space-y-4">
+        <div>
+          <label for="acct-enroll-code" class="kv-label">Authenticator code</label>
+          <input id="acct-enroll-code" type="text" inputmode="numeric" autocomplete="one-time-code" required class="kv-input max-w-sm font-mono">
+        </div>
+        <button id="acct-enroll-verify" class="kv-btn kv-btn-primary" type="submit">Confirm enrollment</button>
+      </form>
+
+      <div id="acct-recovery-codes" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}<script type="module" src="/app/assets/app.js"></script>{% endblock %}
