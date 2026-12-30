@@ -28,6 +28,31 @@ fn opaque_server_port_generates_and_rejects_bad_input() {
 }
 
 #[tokio::test]
+async fn blob_store_writes_chunks_idempotently_in_sequence_order() {
+    use kagivault_application::ports::BlobStorePort as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = LocalFsBlobStore::new(dir.path());
+
+    store.put_chunk("att/item/att", 1, b"world").await.unwrap();
+    store.put_chunk("att/item/att", 0, b"hello").await.unwrap();
+    // Replaying a committed-but-unacknowledged chunk must not duplicate bytes.
+    store.put_chunk("att/item/att", 0, b"hello").await.unwrap();
+    store.put_chunk("att/item/att", 1, b"world").await.unwrap();
+    assert_eq!(
+        store.get_blob("att/item/att").await.unwrap(),
+        b"helloworld".to_vec()
+    );
+
+    assert!(store.put_chunk("../escape", 0, b"x").await.is_err());
+    assert!(store.get_blob("att/item/missing").await.is_err());
+
+    store.delete_blob("att/item/att").await.unwrap();
+    store.delete_blob("att/item/att").await.unwrap();
+    assert!(store.get_blob("att/item/att").await.is_err());
+}
+
+#[tokio::test]
 async fn rate_limiter_expires_and_caps_without_evicting_active_limits() {
     use kagivault_application::ports::RateLimiterPort as _;
     use kagivault_domain::{Seconds, Timestamp};

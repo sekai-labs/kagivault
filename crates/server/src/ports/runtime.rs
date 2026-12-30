@@ -13,6 +13,7 @@ use kagivault_application::ports::{
 use kagivault_domain::{Seconds, Timestamp};
 use rand::TryRng;
 use rand::rngs::SysRng;
+use tokio::io::AsyncWriteExt as _;
 use uuid::Uuid;
 
 /// Wall clock backed by `std::time::SystemTime`.
@@ -182,6 +183,10 @@ impl RateLimiterPort for InMemoryRateLimiter {
 }
 
 /// Local filesystem `BlobStorePort` storing opaque encrypted attachment chunks.
+///
+/// Each attachment is a directory named by `blob_key`. Chunks are stored as
+/// `<sequence>` files and replaced atomically on retry, so replaying a chunk
+/// never duplicates bytes. `get_blob` concatenates chunks in sequence order.
 #[derive(Clone, Debug)]
 pub struct LocalFsBlobStore {
     root: PathBuf,
@@ -195,7 +200,11 @@ impl LocalFsBlobStore {
 
     fn safe_path(&self, blob_key: &str) -> Result<PathBuf, StoreError> {
         // Reject path traversal or absolute segments before touching disk.
-        if blob_key.is_empty() || blob_key.contains("..") || blob_key.starts_with('/') {
+        if blob_key.is_empty()
+            || blob_key.contains("..")
+            || blob_key.starts_with('/')
+            || blob_key.contains('\\')
+        {
             return Err(StoreError::Corrupt);
         }
         Ok(self.root.join(blob_key))
@@ -207,32 +216,95 @@ impl BlobStorePort for LocalFsBlobStore {
     async fn put_chunk(
         &self,
         blob_key: &str,
-        _sequence: u64,
+        sequence: u64,
         data: &[u8],
     ) -> Result<(), StoreError> {
-        use std::io::Write;
-        let path = self.safe_path(blob_key)?;
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|_| StoreError::Unavailable)?;
-        }
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
+        let dir = self.safe_path(blob_key)?;
+        tokio::fs::create_dir_all(&dir)
+            .await
             .map_err(|_| StoreError::Unavailable)?;
-        file.write_all(data).map_err(|_| StoreError::Unavailable)
+        let final_path = dir.join(sequence.to_string());
+        let tmp_path = dir.join(format!(".{sequence}.{}.tmp", Uuid::now_v7()));
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        let write_result = async {
+            file.write_all(data).await?;
+            file.sync_all().await
+        }
+        .await;
+        drop(file);
+        if write_result.is_err() {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(StoreError::Unavailable);
+        }
+        if tokio::fs::rename(&tmp_path, &final_path).await.is_err() {
+            let _ = tokio::fs::remove_file(&tmp_path).await;
+            return Err(StoreError::Unavailable);
+        }
+        Ok(())
     }
 
     async fn get_blob(&self, blob_key: &str) -> Result<Vec<u8>, StoreError> {
-        let path = self.safe_path(blob_key)?;
-        std::fs::read(path).map_err(|_| StoreError::Unavailable)
+        let dir = self.safe_path(blob_key)?;
+        let metadata = tokio::fs::metadata(&dir)
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        if metadata.is_file() {
+            // Backward-compatible read of flat blobs written before chunked storage.
+            return tokio::fs::read(&dir)
+                .await
+                .map_err(|_| StoreError::Unavailable);
+        }
+        let mut entries = tokio::fs::read_dir(&dir)
+            .await
+            .map_err(|_| StoreError::Unavailable)?;
+        let mut chunks: Vec<(u64, PathBuf)> = Vec::new();
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|_| StoreError::Unavailable)?
+        {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if let Ok(sequence) = name.parse::<u64>() {
+                chunks.push((sequence, entry.path()));
+            }
+        }
+        if chunks.is_empty() {
+            return Err(StoreError::Unavailable);
+        }
+        chunks.sort_by_key(|(sequence, _)| *sequence);
+        let mut out = Vec::new();
+        for (_, path) in chunks {
+            let bytes = tokio::fs::read(&path)
+                .await
+                .map_err(|_| StoreError::Unavailable)?;
+            out.extend_from_slice(&bytes);
+        }
+        Ok(out)
     }
 
     async fn delete_blob(&self, blob_key: &str) -> Result<(), StoreError> {
         let path = self.safe_path(blob_key)?;
-        match std::fs::remove_file(path) {
+        let metadata = match tokio::fs::metadata(&path).await {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(StoreError::Unavailable),
+        };
+        let result = if metadata.is_dir() {
+            tokio::fs::remove_dir_all(&path).await
+        } else {
+            tokio::fs::remove_file(&path).await
+        };
+        match result {
             Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(_) => Err(StoreError::Unavailable),
         }
     }
