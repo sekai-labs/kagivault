@@ -22,13 +22,15 @@ target
 #.idea/
 
 
+# ---> Local operator secrets
+/secrets/
+
 # ---> Local AI/agent artifacts
 .impeccable/
 .ansible/
 PRODUCT.md
 DESIGN.md
 PLAN.md
-docs/
 
 # ---> Test and browser artifacts
 e2e/

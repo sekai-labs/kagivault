@@ -31,4 +31,5 @@ webpki-roots = "1"
 zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+kagivault-application = { path = "../application", version = "0.1.0", features = ["testing"] }
 tempfile = "3"

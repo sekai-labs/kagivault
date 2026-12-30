@@ -16,6 +16,7 @@ use kagivault_application::ports::{
     SecretsUnitOfWorkFactory, StoreError, VaultUnitOfWorkFactory,
 };
 use kagivault_domain::{AccountId, Email, OrganizationId, Seconds, SessionPolicy};
+use kagivault_server::opaque_setup::{init_opaque_setup, load_opaque_setup};
 use kagivault_server::operator::{bootstrap_invitation, set_account_enabled};
 use kagivault_server::{
     AppState, Config, CryptoEnvelopeValidator, CryptoFactorCipher, CryptoGrantVerifier,
@@ -65,6 +66,7 @@ fn build_mailer(config: &mut Config) -> Result<Arc<dyn MailerPort>, Box<dyn std:
 fn build_app_state<S>(
     store: Arc<S>,
     config: &Config,
+    opaque: Arc<CryptoOpaqueServer>,
     mailer: Arc<dyn MailerPort>,
 ) -> Result<AppState, Box<dyn std::error::Error>>
 where
@@ -74,7 +76,6 @@ where
         + SecretsUnitOfWorkFactory
         + 'static,
 {
-    let opaque = Arc::new(CryptoOpaqueServer::generate()?);
     let cipher = Arc::new(CryptoFactorCipher::new(
         SecretBytes::new(*config.server_master_key()),
         config.server_key_id,
@@ -131,9 +132,9 @@ where
         + SecretsUnitOfWorkFactory
         + 'static,
 {
-    let mailer = build_mailer(&mut config)?;
     match args.first().map(String::as_str) {
         Some("bootstrap-invite") => {
+            let mailer = build_mailer(&mut config)?;
             let email_raw = args
                 .get(1)
                 .ok_or("usage: kagivault-server bootstrap-invite <email> [ttl_secs]")?;
@@ -184,7 +185,9 @@ where
             Ok(())
         }
         None | Some("serve") => {
-            let state = build_app_state(store.clone(), &config, mailer)?;
+            let opaque = Arc::new(load_opaque_setup(&config.opaque_setup_path)?);
+            let mailer = build_mailer(&mut config)?;
+            let state = build_app_state(store.clone(), &config, opaque, mailer)?;
             let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
             let worker_store = store.clone();
@@ -209,16 +212,11 @@ where
 
             let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;
             eprintln!(
-                "kagivault-server listening on {} (db={}, origin={}, dev_mode={}, mail={})",
+                "kagivault-server listening on {} (db={}, origin={}, dev_mode={})",
                 config.bind_addr,
                 backend_name,
                 config.public_origin.as_str(),
                 config.dev_mode,
-                if config.mail.is_some() {
-                    "smtp"
-                } else {
-                    "sink"
-                }
             );
 
             axum::serve(listener, http_router(state))
@@ -250,9 +248,21 @@ where
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("init-opaque-setup") {
+        let path = match args.get(1) {
+            Some(path) => std::path::PathBuf::from(path),
+            None => std::path::PathBuf::from(
+                std::env::var("KAGIVAULT_OPAQUE_SETUP_FILE")
+                    .map_err(|_| "KAGIVAULT_OPAQUE_SETUP_FILE is required when no path is given")?,
+            ),
+        };
+        init_opaque_setup(&path)?;
+        println!("opaque_setup={} initialized", path.display());
+        return Ok(());
+    }
     let config = Config::from_env()?;
     let db_url = config.database_url();
-    let args: Vec<String> = std::env::args().skip(1).collect();
 
     if db_url.starts_with("postgres://") || db_url.starts_with("postgresql://") {
         let store = Arc::new(PgStore::connect(db_url).await?);

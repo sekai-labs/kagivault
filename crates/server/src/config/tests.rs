@@ -30,6 +30,10 @@ fn base() -> BTreeMap<String, String> {
         "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff".into(),
     );
     map.insert(
+        "KAGIVAULT_OPAQUE_SETUP_FILE".into(),
+        path.join("opaque.setup").to_string_lossy().into_owned(),
+    );
+    map.insert(
         "KAGIVAULT_ATTACHMENT_DIR".into(),
         path.to_string_lossy().into_owned(),
     );
@@ -59,6 +63,13 @@ fn missing_required_setting_names_the_setting() {
     let error = Config::from_map(&map).unwrap_err();
     assert_eq!(error.setting(), "KAGIVAULT_DATABASE_URL");
     assert!(!error.to_string().contains("postgres"));
+
+    let mut map = base();
+    map.remove("KAGIVAULT_OPAQUE_SETUP_FILE");
+    assert_eq!(
+        Config::from_map(&map).unwrap_err().setting(),
+        "KAGIVAULT_OPAQUE_SETUP_FILE"
+    );
 }
 
 #[test]

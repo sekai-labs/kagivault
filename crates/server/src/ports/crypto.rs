@@ -50,6 +50,14 @@ impl CryptoOpaqueServer {
             .map(|inner| Self { inner })
             .map_err(|_| CryptoPortError::InvalidInput)
     }
+
+    /// Serializes the OPAQUE server setup for durable secret storage.
+    ///
+    /// The output is secret and must be written only to a protected location.
+    #[must_use]
+    pub fn serialize(&self) -> Vec<u8> {
+        self.inner.serialize()
+    }
 }
 
 impl OpaqueServerPort for CryptoOpaqueServer {

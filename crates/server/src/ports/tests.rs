@@ -23,6 +23,8 @@ fn factor_cipher_round_trips_and_token_hasher_is_32_bytes() {
 fn opaque_server_port_generates_and_rejects_bad_input() {
     let server = CryptoOpaqueServer::generate().unwrap();
     assert!(server.registration_start(b"id", b"bad").is_err());
+    let restored = CryptoOpaqueServer::deserialize(&server.serialize()).unwrap();
+    assert_eq!(restored.serialize(), server.serialize());
 }
 
 #[test]

@@ -134,6 +134,8 @@ pub struct Config {
     pub server_key_id: [u8; 16],
     /// Deployment master key.
     server_master_key: SecretBytes<32>,
+    /// Protected file holding the persisted OPAQUE server setup.
+    pub opaque_setup_path: PathBuf,
     /// Whether invitation-only registration is enforced.
     pub invite_only: bool,
     /// Local attachment storage directory.
@@ -214,6 +216,7 @@ impl Config {
         let server_key_id = parse_hex_16(&env.required("KAGIVAULT_SERVER_KEY_ID")?)?;
 
         let server_master_key = load_master_key(&env)?;
+        let opaque_setup_path = PathBuf::from(env.required("KAGIVAULT_OPAQUE_SETUP_FILE")?);
 
         let invite_only = env.bool("KAGIVAULT_INVITE_ONLY", true)?;
         if !invite_only && !(dev_mode && public_origin.scheme() == "http") {
@@ -259,6 +262,7 @@ impl Config {
             session_absolute_ttl,
             server_key_id,
             server_master_key,
+            opaque_setup_path,
             invite_only,
             attachment_dir,
             attachment_quota_bytes,
@@ -294,6 +298,7 @@ impl fmt::Debug for Config {
             .field("session_absolute_ttl", &self.session_absolute_ttl)
             .field("server_key_id", &self.server_key_id)
             .field("server_master_key", &self.server_master_key)
+            .field("opaque_setup_path", &self.opaque_setup_path)
             .field("invite_only", &self.invite_only)
             .field("attachment_dir", &self.attachment_dir)
             .field("attachment_quota_bytes", &self.attachment_quota_bytes)

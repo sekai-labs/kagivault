@@ -5,6 +5,7 @@
 //! and operator port implementations.
 
 pub mod config;
+pub mod opaque_setup;
 pub mod operator;
 pub mod ports;
 pub mod secret;

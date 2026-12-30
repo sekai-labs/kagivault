@@ -32,6 +32,7 @@ services:
       KAGIVAULT_SESSION_ABSOLUTE_TTL: ${KAGIVAULT_SESSION_ABSOLUTE_TTL:-86400}
       KAGIVAULT_SERVER_KEY_ID: ${KAGIVAULT_SERVER_KEY_ID:?KAGIVAULT_SERVER_KEY_ID must be set}
       KAGIVAULT_SERVER_MASTER_KEY_FILE: /run/secrets/kagivault_master_key
+      KAGIVAULT_OPAQUE_SETUP_FILE: /run/secrets/kagivault_opaque_setup
       KAGIVAULT_INVITE_ONLY: "true"
       KAGIVAULT_ATTACHMENT_DIR: /var/lib/kagivault/attachments
       KAGIVAULT_ATTACHMENT_QUOTA_BYTES: ${KAGIVAULT_ATTACHMENT_QUOTA_BYTES:-10737418240}
@@ -43,6 +44,11 @@ services:
       KAGIVAULT_MAIL_FROM: ${KAGIVAULT_MAIL_FROM:-}
     secrets:
       - kagivault_master_key
+      - source: kagivault_opaque_setup
+        target: kagivault_opaque_setup
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
     volumes:
       - kagivault_attachments:/var/lib/kagivault/attachments
 
@@ -65,6 +71,8 @@ services:
 secrets:
   kagivault_master_key:
     file: ${KAGIVAULT_MASTER_KEY_HOST_FILE:-./secrets/master.key}
+  kagivault_opaque_setup:
+    file: ${KAGIVAULT_OPAQUE_SETUP_HOST_FILE:-./secrets/opaque_setup.bin}
 
 volumes:
   kagivault_pg_data:
