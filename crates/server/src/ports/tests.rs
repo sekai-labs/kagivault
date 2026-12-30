@@ -27,6 +27,48 @@ fn opaque_server_port_generates_and_rejects_bad_input() {
     assert_eq!(restored.serialize(), server.serialize());
 }
 
+#[tokio::test]
+async fn rate_limiter_expires_and_caps_without_evicting_active_limits() {
+    use kagivault_application::ports::RateLimiterPort as _;
+    use kagivault_domain::{Seconds, Timestamp};
+
+    let limiter = InMemoryRateLimiter::new(2);
+    let now = Timestamp::from_secs(1_000);
+    let window = Seconds::from_secs(60);
+
+    assert!(limiter.check_and_record("a", 1, window, now).await.unwrap());
+    assert!(!limiter.check_and_record("a", 1, window, now).await.unwrap());
+    assert!(limiter.check_and_record("b", 1, window, now).await.unwrap());
+    assert_eq!(limiter.tracked_keys(), 2);
+
+    // Full of active windows: new keys fail closed and active limits persist.
+    assert!(!limiter.check_and_record("c", 1, window, now).await.unwrap());
+    assert_eq!(limiter.tracked_keys(), 2);
+    assert!(!limiter.check_and_record("a", 1, window, now).await.unwrap());
+
+    // After expiry, stale windows are pruned and keys receive fresh windows.
+    let later = Timestamp::from_secs(1_060);
+    assert!(
+        limiter
+            .check_and_record("c", 1, window, later)
+            .await
+            .unwrap()
+    );
+    assert!(
+        limiter
+            .check_and_record("a", 1, window, later)
+            .await
+            .unwrap()
+    );
+    assert_eq!(limiter.tracked_keys(), 2);
+    assert!(
+        !limiter
+            .check_and_record("c", 1, window, later)
+            .await
+            .unwrap()
+    );
+}
+
 #[test]
 fn os_entropy_and_uuid_v7_work() {
     let mut buf = [0u8; 32];

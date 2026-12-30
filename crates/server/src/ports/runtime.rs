@@ -91,10 +91,47 @@ impl MailerPort for SinkMailer {
     }
 }
 
-/// In-memory sliding-window rate limiter.
-#[derive(Debug, Default)]
+#[derive(Debug)]
+struct RateWindow {
+    expires_at: Timestamp,
+    count: u32,
+}
+
+/// In-memory fixed-window rate limiter with expiry and a bounded key table.
+///
+/// The table holds at most `max_keys` entries. Reaching the cap prunes expired
+/// windows; if every remaining window is still active, requests for new keys
+/// fail closed rather than evicting an active window (which would reset its
+/// limit). Limits are per process and reset on restart.
+#[derive(Debug)]
 pub struct InMemoryRateLimiter {
-    windows: Mutex<HashMap<String, (Timestamp, u32)>>,
+    windows: Mutex<HashMap<String, RateWindow>>,
+    max_keys: usize,
+}
+
+impl InMemoryRateLimiter {
+    /// Default maximum number of tracked client keys.
+    pub const DEFAULT_MAX_KEYS: usize = 100_000;
+
+    /// Creates a limiter that tracks at most `max_keys` keys.
+    #[must_use]
+    pub fn new(max_keys: usize) -> Self {
+        Self {
+            windows: Mutex::new(HashMap::new()),
+            max_keys: max_keys.max(1),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tracked_keys(&self) -> usize {
+        self.windows.lock().map(|guard| guard.len()).unwrap_or(0)
+    }
+}
+
+impl Default for InMemoryRateLimiter {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_MAX_KEYS)
+    }
 }
 
 #[async_trait]
@@ -106,17 +143,40 @@ impl RateLimiterPort for InMemoryRateLimiter {
         window: Seconds,
         now: Timestamp,
     ) -> Result<bool, StoreError> {
-        let mut guard = self.windows.lock().map_err(|_| StoreError::Unavailable)?;
-        let entry = guard.entry(key.to_owned()).or_insert((now, 0));
-        let expired = entry.0.checked_add(window).is_none_or(|end| now >= end);
-        if expired {
-            *entry = (now, 1);
-            return Ok(true);
-        }
-        if entry.1 >= limit {
+        if limit == 0 {
             return Ok(false);
         }
-        entry.1 = entry.1.saturating_add(1);
+        let expires_at = now.checked_add(window).ok_or(StoreError::Unavailable)?;
+        let mut guard = self.windows.lock().map_err(|_| StoreError::Unavailable)?;
+
+        if let Some(entry) = guard.get_mut(key) {
+            if now < entry.expires_at {
+                if entry.count >= limit {
+                    return Ok(false);
+                }
+                entry.count = entry.count.saturating_add(1);
+                return Ok(true);
+            }
+            entry.expires_at = expires_at;
+            entry.count = 1;
+            return Ok(true);
+        }
+
+        if guard.len() >= self.max_keys {
+            guard.retain(|_, entry| now < entry.expires_at);
+            if guard.len() >= self.max_keys {
+                // Never evict a live window: that would reset an attacker's or
+                // a victim's active counter. Fail closed until a window expires.
+                return Ok(false);
+            }
+        }
+        guard.insert(
+            key.to_owned(),
+            RateWindow {
+                expires_at,
+                count: 1,
+            },
+        );
         Ok(true)
     }
 }

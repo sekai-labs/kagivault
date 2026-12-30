@@ -11,6 +11,7 @@ Kagivault is licensed under `Apache-2.0`.
 - [Cryptographic design](docs/crypto-design.md)
 - [Architecture](docs/architecture.md)
 - [OPAQUE setup backup and restore](docs/opaque-setup.md)
+- [Rate limiting operations](docs/rate-limiting.md)
 
 ## License
 
