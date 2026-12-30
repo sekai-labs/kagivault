@@ -18,6 +18,7 @@ use kagivault_application::ports::{
 use kagivault_domain::{AccountId, Email, OrganizationId, Seconds, SessionPolicy};
 use kagivault_server::opaque_setup::{init_opaque_setup, load_opaque_setup};
 use kagivault_server::operator::{bootstrap_invitation, set_account_enabled};
+use kagivault_server::outbox::handle_outbox_job;
 use kagivault_server::{
     AppState, Config, CryptoEnvelopeValidator, CryptoFactorCipher, CryptoGrantVerifier,
     CryptoOpaqueServer, InMemoryRateLimiter, LocalFsBlobStore, OsEntropy, SecretBytes,
@@ -196,14 +197,24 @@ where
                 loop {
                     tokio::select! {
                         _ = interval.tick() => {
-                            let _ = process_next_outbox_job(
+                            let identity = Arc::clone(&worker_store);
+                            if let Err(error) = process_next_outbox_job(
                                 &*worker_store,
                                 &SystemClock,
                                 "kagivault-server",
                                 Seconds::from_secs(30),
                                 Seconds::from_secs(30),
-                                |_job| async { Ok(()) },
-                            ).await;
+                                move |job| {
+                                    let identity = Arc::clone(&identity);
+                                    async move {
+                                        handle_outbox_job(&job, &*identity)
+                                            .await
+                                            .map_err(|_| ())
+                                    }
+                                },
+                            ).await {
+                                eprintln!("outbox worker error: {error}");
+                            }
                         }
                         _ = shutdown_rx.changed() => break,
                     }

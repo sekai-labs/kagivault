@@ -7,6 +7,7 @@
 pub mod config;
 pub mod opaque_setup;
 pub mod operator;
+pub mod outbox;
 pub mod ports;
 pub mod secret;
 
