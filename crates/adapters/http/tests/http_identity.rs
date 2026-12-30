@@ -360,6 +360,22 @@ async fn register_login_cookie_csrf_origin_2fa_and_cross_account_404() {
         .unwrap();
     assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
 
+    let wrong_csrf = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/auth/session/refresh")
+                .header(ORIGIN, "https://vault.example.com")
+                .header(COOKIE, &cookie_pair)
+                .header("x-csrf-token", "0".repeat(csrf.len()))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wrong_csrf.status(), StatusCode::FORBIDDEN);
+
     let bad_origin = app
         .clone()
         .oneshot(

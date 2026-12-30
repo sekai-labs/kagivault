@@ -15,6 +15,7 @@ use kagivault_protocol::auth::{
     DeviceKind as ProtoDeviceKind, LoginFinishResponse, TwoFactorMethodDto,
 };
 use kagivault_protocol::{ErrorBody, ErrorCode, ErrorResponse, SecretString};
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -145,7 +146,7 @@ async fn authenticate_inner(
             .get(CSRF_HEADER_NAME)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if provided_csrf != expected_csrf {
+        if !csrf_matches(provided_csrf, &expected_csrf) {
             return Err(map_app_err(state, ApplicationError::Forbidden));
         }
     }
@@ -222,6 +223,10 @@ pub(crate) fn build_session_response(
         }
         resp
     }
+}
+
+fn csrf_matches(provided: &str, expected: &str) -> bool {
+    bool::from(provided.as_bytes().ct_eq(expected.as_bytes()))
 }
 
 pub(crate) fn derive_csrf_token(hasher: &dyn TokenHasher, raw_token: &[u8]) -> String {
