@@ -16,6 +16,10 @@ use crate::auth::{authenticate_request, map_app_err};
 struct LoginTemplate<'a> {
     public_origin: &'a str,
     invite_only: bool,
+    active_nav: &'static str,
+    user_email: &'static str,
+    user_initial: &'static str,
+    preview: bool,
 }
 
 #[derive(Template)]
@@ -39,6 +43,10 @@ pub(crate) async fn get_login_page(State(state): State<AppState>) -> Html<String
     let tpl = LoginTemplate {
         public_origin: &state.public_origin,
         invite_only: state.invite_only,
+        active_nav: "vault",
+        user_email: "",
+        user_initial: "",
+        preview: false,
     };
     Html(
         tpl.render()

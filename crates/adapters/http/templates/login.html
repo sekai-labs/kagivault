@@ -6,188 +6,185 @@
 {% include "partials/auth.html" %}
 {% include "partials/unlock.html" %}
 
-  <div id="workspace-shell" class="hidden min-h-screen">
-    <header class="flex h-14 items-center justify-between bg-[#175ddc] px-4 text-white shadow-sm sm:px-6">
-      <div class="flex items-center gap-2.5">
-        <span class="flex h-8 w-8 items-center justify-center rounded-md bg-white/15 text-white" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" fill="currentColor" opacity=".22"/><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/></svg>
-        </span>
-        <span class="text-base font-semibold tracking-tight">Kagivault</span>
-        <span class="hidden rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/90 sm:inline">Web Vault</span>
+<div id="workspace-shell" class="kv-app hidden" data-app-shell data-nav-open="false">
+  <a class="kv-skip-link" href="#main-content">Skip to main content</a>
+  {% include "partials/sidebar.html" %}
+  <button class="kv-nav-backdrop" type="button" data-nav-close aria-label="Close navigation" tabindex="-1"></button>
+
+  <div class="kv-app-body">
+    <header class="kv-topbar">
+      <div class="kv-topbar-left">
+        <button class="kv-menu-button" type="button" data-nav-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="Open navigation">
+          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <span class="kv-topbar-context">My vault</span>
       </div>
-      <div class="flex items-center gap-3">
-        <span id="session-email" class="hidden max-w-[240px] truncate text-xs text-white/80 sm:inline"></span>
-      </div>
+      <button class="kv-icon-button" type="button" data-theme-toggle aria-label="Toggle theme" aria-pressed="false">
+        <svg class="kv-theme-sun h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M12 2.5v2M12 19.5v2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M2.5 12h2M19.5 12h2M4.5 19.5l1.4-1.4M18.1 5.9l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <svg class="kv-theme-moon h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </button>
     </header>
 
-    <div class="mx-auto flex w-full max-w-[1440px] flex-col md:flex-row">
-      <aside class="flex w-full shrink-0 gap-1 overflow-x-auto border-b border-[#d5dde8] bg-white px-3 py-2 md:min-h-[calc(100vh-3.5rem)] md:w-56 md:flex-col md:border-b-0 md:border-r md:px-3 md:py-4">
-        <p class="hidden px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#606d91] md:block">Navigation</p>
-        <a href="/app/vault" class="flex shrink-0 items-center gap-2 rounded-md bg-[#dbe5f6] px-3 py-2 text-sm font-semibold text-[#175ddc]">
-          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.8"/></svg>
-          My vault
-        </a>
-        <a href="/app/account" class="flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[#1b2029] transition hover:bg-[#f3f6f9]">
-          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4 text-[#606d91]" aria-hidden="true"><circle cx="12" cy="8" r="3.2" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.7-3.2 3.4-5 7-5s6.3 1.8 7 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          Account
-        </a>
-        <a href="/app/orgs" class="flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-[#1b2029] transition hover:bg-[#f3f6f9]">
-          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4 text-[#606d91]" aria-hidden="true"><path d="M4 20V8l8-4 8 4v12" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-5h6v5" stroke="currentColor" stroke-width="1.8"/></svg>
-          Organizations
-        </a>
-        <div class="my-2 hidden border-t border-[#e6ecf2] md:block"></div>
-        <button id="kv-lock" class="flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-[#1b2029] transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button">
-          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4 text-[#606d91]" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.8"/></svg>
-          Lock
-        </button>
-        <button id="kv-sign-out" class="flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-[#cb263a] transition hover:bg-[#ffecf0] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#cb263a]" type="button">
-          <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="m14 8 4 4-4 4M18 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Sign out
-        </button>
-      </aside>
-
-      <main class="min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8">
-        <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-[#1b2029]">My vault</h1>
-            <p class="mt-0.5 text-sm text-[#606d91]">Items are decrypted locally in your browser.</p>
-          </div>
-          <button id="item-new" class="inline-flex items-center justify-center gap-2 rounded-md bg-[#175ddc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1a41ac] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2" type="button">
+    <main id="main-content" class="kv-content" tabindex="-1">
+      <div class="kv-page-head">
+        <div class="min-w-0">
+          <h1 class="kv-page-title">My vault</h1>
+          <p class="kv-page-subtitle">Items are decrypted locally in your browser.</p>
+        </div>
+        <div class="kv-page-actions">
+          <button id="item-new" class="kv-btn kv-btn-primary" type="button">
             <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             New item
           </button>
         </div>
+      </div>
 
-        <div id="workspace-banner" class="hidden mb-4 rounded-md border px-4 py-3 text-sm font-medium" role="status" aria-live="polite"></div>
+      <div id="workspace-banner" class="kv-alert hidden mb-4" role="status" aria-live="polite"></div>
 
-        <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div class="relative flex-1">
-            <svg viewBox="0 0 24 24" fill="none" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8496b0]" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <input id="item-search" type="search" placeholder="Search your vault" aria-label="Search vault" class="w-full rounded-md border border-[#b4c2d4] bg-white py-2.5 pl-9 pr-3 text-sm text-[#1b2029] shadow-sm placeholder:text-[#8496b0] focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-          </div>
-          <div class="flex items-center justify-between gap-3 sm:justify-end">
-            <span id="item-count" class="text-xs font-medium text-[#606d91]"></span>
-            <button id="kv-refresh-sync" class="inline-flex items-center justify-center gap-2 rounded-md border border-[#b4c2d4] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button">Sync</button>
-          </div>
+      <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div class="relative min-w-0 flex-1">
+          <svg viewBox="0 0 24 24" fill="none" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/>
+            <path d="m16 16 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <input id="item-search" type="search" placeholder="Search your vault" aria-label="Search vault" class="kv-input pl-9">
         </div>
+        <div class="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+          <span id="item-count" class="text-xs font-medium tabular-nums text-ink-muted"></span>
+          <button id="kv-refresh-sync" class="kv-btn kv-btn-secondary" type="button">
+            <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4" aria-hidden="true"><path d="M20 11A8 8 0 0 0 5.6 6.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.4 4.4L20 16M20 20v-4h-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span data-button-label>Sync</span>
+          </button>
+        </div>
+      </div>
 
-        <div class="grid gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-          <section class="overflow-hidden rounded-lg border border-[#d5dde8] bg-white shadow-sm">
-            <div class="border-b border-[#d5dde8] px-4 py-3">
-              <h2 class="text-sm font-semibold text-[#1b2029]">Items</h2>
-            </div>
-            <ul id="vault-items" class="max-h-[calc(100vh-18rem)] divide-y divide-[#e6ecf2] overflow-y-auto"></ul>
-            <p id="vault-items-note" class="hidden border-t border-[#d5dde8] bg-[#f3f6f9] px-4 py-3 text-xs leading-relaxed text-[#606d91]"></p>
-          </section>
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
+        <section class="kv-card flex min-h-0 flex-col overflow-hidden">
+          <div class="kv-card-head">
+            <h2 class="kv-card-title">Items</h2>
+          </div>
+          <ul id="vault-items" class="max-h-[calc(100vh-19rem)] divide-y divide-line overflow-y-auto"></ul>
+          <p id="vault-items-note" class="hidden border-t border-line bg-sunken px-4 py-3 text-xs leading-relaxed text-ink-muted"></p>
+        </section>
 
-          <section class="min-h-[360px] rounded-lg border border-[#d5dde8] bg-white p-5 shadow-sm sm:p-6">
-            <div id="item-empty" class="flex min-h-[300px] flex-col items-center justify-center text-center">
-              <span class="flex h-12 w-12 items-center justify-center rounded-full bg-[#dbe5f6] text-[#175ddc]" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" class="h-6 w-6"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/></svg>
-              </span>
-              <h2 class="mt-4 text-lg font-semibold tracking-tight text-[#1b2029]">Select an item</h2>
-              <p class="mt-1 max-w-xs text-sm text-[#606d91]">Choose an item from the list to view and copy its details, or create a new one.</p>
-            </div>
+        <section class="kv-card min-h-[360px] p-5 sm:p-6">
+          <div id="item-empty" class="kv-empty min-h-[300px]">
+            <span class="kv-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/></svg>
+            </span>
+            <h2 class="kv-empty-title">Select an item</h2>
+            <p class="kv-empty-text">Choose an item from the list to view and copy its details, or create a new one.</p>
+          </div>
 
-            <div id="item-detail" class="hidden">
-              <div class="flex flex-col gap-3 border-b border-[#e6ecf2] pb-4 sm:flex-row sm:items-start sm:justify-between">
-                <div class="min-w-0">
-                  <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#606d91]">Login</p>
-                  <h2 id="detail-title" class="mt-1 truncate text-2xl font-semibold tracking-tight text-[#1b2029]"></h2>
-                </div>
-                <div class="flex shrink-0 gap-2">
-                  <button id="detail-edit" class="inline-flex items-center justify-center rounded-md border border-[#b4c2d4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button">Edit</button>
-                  <button id="detail-delete" class="inline-flex items-center justify-center rounded-md bg-[#cb263a] px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#951b2a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#cb263a]" type="button">Delete</button>
-                </div>
+          <div id="item-detail" class="hidden">
+            <div class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
+              <div class="min-w-0">
+                <p class="text-[11px] font-semibold uppercase tracking-wider text-accent">Login</p>
+                <h2 id="detail-title" class="mt-1 truncate text-2xl font-semibold tracking-tightest text-ink"></h2>
               </div>
-              <dl class="mt-2 divide-y divide-[#e6ecf2]">
-                <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#606d91]">Username</dt>
-                  <dd class="flex min-w-0 items-center gap-2">
-                    <span id="detail-username" class="min-w-0 break-all text-sm text-[#1b2029]"></span>
-                    <button id="copy-username" class="shrink-0 text-xs font-semibold text-[#175ddc] hover:underline" type="button">Copy</button>
-                  </dd>
-                </div>
-                <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#606d91]">Password</dt>
-                  <dd class="flex min-w-0 flex-wrap items-center gap-2">
-                    <span id="detail-password" class="min-w-0 break-all font-mono text-sm text-[#1b2029]"></span>
-                    <button id="detail-toggle-password" class="shrink-0 text-xs font-semibold text-[#175ddc] hover:underline" type="button">Show</button>
-                    <button id="copy-password" class="shrink-0 text-xs font-semibold text-[#175ddc] hover:underline" type="button">Copy</button>
-                  </dd>
-                </div>
-                <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#606d91]">Website</dt>
-                  <dd class="flex min-w-0 items-center gap-2">
-                    <a id="detail-url" target="_blank" rel="noopener noreferrer" class="min-w-0 break-all text-sm text-[#175ddc] hover:underline"></a>
-                    <button id="copy-url" class="shrink-0 text-xs font-semibold text-[#175ddc] hover:underline" type="button">Copy</button>
-                  </dd>
-                </div>
-                <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
-                  <dt class="text-xs font-semibold uppercase tracking-wide text-[#606d91]">Authenticator key</dt>
-                  <dd class="flex min-w-0 items-center gap-2">
-                    <span id="detail-totp" class="min-w-0 break-all font-mono text-sm text-[#1b2029]"></span>
-                    <button id="copy-totp" class="shrink-0 text-xs font-semibold text-[#175ddc] hover:underline" type="button">Copy</button>
-                  </dd>
-                </div>
-                <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)]">
-                  <dt class="pt-0.5 text-xs font-semibold uppercase tracking-wide text-[#606d91]">Notes</dt>
-                  <dd><pre id="detail-notes" class="whitespace-pre-wrap break-words rounded-md border border-[#e6ecf2] bg-[#f3f6f9] p-3 font-sans text-sm leading-relaxed text-[#1b2029]"></pre></dd>
-                </div>
-              </dl>
-            </div>
-
-            <div id="item-editor" class="hidden">
-              <div class="flex items-center justify-between border-b border-[#e6ecf2] pb-4">
-                <h2 id="item-editor-title" class="text-lg font-semibold tracking-tight text-[#1b2029]">New item</h2>
+              <div class="flex shrink-0 gap-2">
+                <button id="detail-edit" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Edit</button>
+                <button id="detail-delete" class="kv-btn kv-btn-danger kv-btn-sm" type="button">Delete</button>
               </div>
-              <form novalidate id="kv-item-form" class="mt-4 space-y-4">
-                <div class="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label for="item-title" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Title</label>
-                    <input id="item-title" type="text" required class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                    <span id="item-title-error" class="mt-1.5 hidden text-xs font-medium text-[#cb263a]" role="alert"></span>
-                  </div>
-                  <div>
-                    <label for="item-username" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Username</label>
-                    <input id="item-username" type="text" autocomplete="off" class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                  </div>
+            </div>
+            <dl class="mt-2 divide-y divide-line">
+              <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Username</dt>
+                <dd class="flex min-w-0 items-center gap-2">
+                  <span id="detail-username" class="min-w-0 break-all text-sm text-ink"></span>
+                  <button id="copy-username" class="kv-link-button" type="button">Copy</button>
+                </dd>
+              </div>
+              <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Password</dt>
+                <dd class="flex min-w-0 flex-wrap items-center gap-2">
+                  <span id="detail-password" class="min-w-0 break-all font-mono text-sm text-ink"></span>
+                  <button id="detail-toggle-password" class="kv-link-button" type="button" aria-pressed="false">Show</button>
+                  <button id="copy-password" class="kv-link-button" type="button">Copy</button>
+                </dd>
+              </div>
+              <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Website</dt>
+                <dd class="flex min-w-0 items-center gap-2">
+                  <a id="detail-url" target="_blank" rel="noopener noreferrer" class="min-w-0 break-all text-sm text-accent hover:underline"></a>
+                  <button id="copy-url" class="kv-link-button" type="button">Copy</button>
+                </dd>
+              </div>
+              <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-center">
+                <dt class="text-xs font-semibold uppercase tracking-wide text-ink-muted">Authenticator key</dt>
+                <dd class="flex min-w-0 items-center gap-2">
+                  <span id="detail-totp" class="min-w-0 break-all font-mono text-sm text-ink"></span>
+                  <button id="copy-totp" class="kv-link-button" type="button">Copy</button>
+                </dd>
+              </div>
+              <div class="grid gap-1 py-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+                <dt class="pt-0.5 text-xs font-semibold uppercase tracking-wide text-ink-muted">Notes</dt>
+                <dd><pre id="detail-notes" class="whitespace-pre-wrap break-words rounded-md border border-line bg-sunken p-3 font-sans text-sm leading-relaxed text-ink"></pre></dd>
+              </div>
+            </dl>
+          </div>
+
+          <div id="item-editor" class="hidden">
+            <div class="flex items-center justify-between border-b border-line pb-4">
+              <h2 id="item-editor-title" class="text-lg font-semibold tracking-tight text-ink">New item</h2>
+            </div>
+            <form novalidate id="kv-item-form" class="mt-4 space-y-4">
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label for="item-title" class="kv-label">Title</label>
+                  <input id="item-title" type="text" required class="kv-input">
+                  <span id="item-title-error" class="kv-error hidden" role="alert"></span>
                 </div>
                 <div>
-                  <label for="item-password" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Password</label>
-                  <div class="flex flex-wrap gap-2">
-                    <input id="item-password" type="password" autocomplete="new-password" class="min-w-0 flex-1 rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 font-mono text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                    <button id="item-toggle-password" class="inline-flex items-center justify-center rounded-md border border-[#b4c2d4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button" aria-pressed="false">Show</button>
-                    <button id="item-gen-password" class="inline-flex items-center justify-center rounded-md border border-[#b4c2d4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button">Generate</button>
-                  </div>
+                  <label for="item-username" class="kv-label">Username</label>
+                  <input id="item-username" type="text" autocomplete="off" class="kv-input">
                 </div>
-                <div class="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label for="item-url" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Website</label>
-                    <input id="item-url" type="url" placeholder="https://example.com" class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 text-sm text-[#1b2029] shadow-sm placeholder:text-[#8496b0] focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                  </div>
-                  <div>
-                    <label for="item-totp" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Authenticator key</label>
-                    <input id="item-totp" type="text" autocomplete="off" spellcheck="false" placeholder="Base32 secret" class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 font-mono text-sm text-[#1b2029] shadow-sm placeholder:text-[#8496b0] focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20">
-                  </div>
+              </div>
+              <div>
+                <label for="item-password" class="kv-label">Password</label>
+                <div class="flex flex-wrap items-stretch gap-2">
+                  <input id="item-password" type="password" autocomplete="new-password" class="kv-input min-w-0 flex-1 font-mono">
+                  <button id="item-toggle-password" class="kv-btn kv-btn-secondary kv-btn-sm" type="button" aria-pressed="false" data-label-show="Show password" data-label-hide="Hide password" aria-label="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4 shrink-0" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+                    <span data-reveal-label>Show</span>
+                  </button>
+                  <button id="item-gen-password" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Generate</button>
+                </div>
+              </div>
+              <div class="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label for="item-url" class="kv-label">Website</label>
+                  <input id="item-url" type="url" placeholder="https://example.com" class="kv-input">
                 </div>
                 <div>
-                  <label for="item-notes" class="mb-1.5 block text-sm font-medium text-[#1b2029]">Notes</label>
-                  <textarea id="item-notes" rows="4" class="w-full rounded-md border border-[#b4c2d4] bg-white px-3 py-2.5 text-sm text-[#1b2029] shadow-sm focus:border-[#175ddc] focus:outline-none focus:ring-2 focus:ring-[#175ddc]/20"></textarea>
+                  <label for="item-totp" class="kv-label">Authenticator key</label>
+                  <input id="item-totp" type="text" autocomplete="off" spellcheck="false" placeholder="Base32 secret" class="kv-input font-mono">
                 </div>
-                <div class="flex flex-wrap gap-2 border-t border-[#e6ecf2] pt-4">
-                  <button id="kv-save-item" class="inline-flex items-center justify-center rounded-md bg-[#175ddc] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1a41ac] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2 disabled:opacity-50" type="submit">Save item</button>
-                  <button id="item-cancel" class="inline-flex items-center justify-center rounded-md border border-[#b4c2d4] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc]" type="button">Cancel</button>
-                </div>
-              </form>
-            </div>
-          </section>
-        </div>
-      </main>
-    </div>
+              </div>
+              <div>
+                <label for="item-notes" class="kv-label">Notes</label>
+                <textarea id="item-notes" rows="4" class="kv-textarea"></textarea>
+              </div>
+              <div class="flex flex-wrap gap-2 border-t border-line pt-4">
+                <button id="kv-save-item" class="kv-btn kv-btn-primary" type="submit">Save item</button>
+                <button id="item-cancel" class="kv-btn kv-btn-secondary" type="button">Cancel</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
+</div>
 
-  <p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
+<p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
 {% endblock %}
 
 {% block scripts %}<script type="module" src="/app/assets/app.js"></script>{% endblock %}

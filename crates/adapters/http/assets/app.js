@@ -745,6 +745,9 @@ async function enterVault() {
   setHidden($("onboarding-panel"), true);
   setHidden($("twofactor-panel"), true);
   if ($("session-email")) $("session-email").textContent = sessionEmail;
+  if ($("session-initial")) {
+    $("session-initial").textContent = sessionEmail ? sessionEmail.slice(0, 1).toUpperCase() : "";
+  }
   selectedItemId = null;
   editingItemId = null;
   showEmptyState();
@@ -789,14 +792,14 @@ function renderItemList() {
   }
   if (vaultItems.length === 0) {
     const li = document.createElement("li");
-    li.className = "px-3 py-10 text-center text-sm text-[#606d91]";
+    li.className = "kv-vault-list-empty";
     li.textContent = "No items yet. Select New Item to create your first entry.";
     list.appendChild(li);
     return;
   }
   if (filtered.length === 0) {
     const li = document.createElement("li");
-    li.className = "px-3 py-10 text-center text-sm text-[#606d91]";
+    li.className = "kv-vault-list-empty";
     li.textContent = "No items match your search.";
     list.appendChild(li);
     return;
@@ -805,23 +808,18 @@ function renderItemList() {
     const li = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.className =
-      "item-row group flex w-full items-center gap-3 border-l-2 px-3.5 py-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#175ddc] " +
-      (item.itemId === selectedItemId
-        ? "border-[#175ddc] bg-[#dbe5f6]"
-        : "border-transparent hover:bg-[#f3f6f9]");
+    button.className = "kv-vault-row";
     button.setAttribute("aria-pressed", item.itemId === selectedItemId ? "true" : "false");
     const avatar = document.createElement("span");
-    avatar.className =
-      "flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#dbe5f6] text-xs font-semibold uppercase text-[#175ddc]";
+    avatar.className = "kv-vault-avatar";
     avatar.textContent = (item.data.title || "?").slice(0, 1);
     const text = document.createElement("span");
     text.className = "flex min-w-0 flex-col";
     const title = document.createElement("div");
-    title.className = "truncate text-sm font-semibold text-[#1b2029]";
+    title.className = "kv-vault-row-title";
     title.textContent = item.data.title || "(untitled)";
     const meta = document.createElement("div");
-    meta.className = "truncate text-xs text-[#606d91]";
+    meta.className = "kv-vault-row-meta";
     meta.textContent = item.data.username || item.data.url || "No username";
     text.append(title, meta);
     button.append(avatar, text);
@@ -878,9 +876,7 @@ function openNewItem() {
   const form = $("kv-item-form");
   clearFieldErrors(form);
   form.reset();
-  $("item-password").type = "password";
-  $("item-toggle-password").textContent = "Show";
-  $("item-toggle-password").setAttribute("aria-pressed", "false");
+  resetReveal("item-password", "item-toggle-password");
   $("item-editor-title").textContent = "New Item";
   $("kv-save-item").textContent = "Save Item";
   setHidden($("item-empty"), true);
@@ -903,9 +899,7 @@ function openEditItem() {
   $("item-url").value = item.data.url || "";
   $("item-totp").value = item.data.totp || "";
   $("item-notes").value = item.data.notes || "";
-  $("item-password").type = "password";
-  $("item-toggle-password").textContent = "Show";
-  $("item-toggle-password").setAttribute("aria-pressed", "false");
+  resetReveal("item-password", "item-toggle-password");
   $("item-editor-title").textContent = "Edit Item";
   $("kv-save-item").textContent = "Save Changes";
   setHidden($("item-empty"), true);
@@ -1019,7 +1013,7 @@ async function handleItemSubmit(event) {
     return;
   }
   const button = $("kv-save-item");
-  button.disabled = true;
+  setBusy(button, true, "Saving…");
   try {
     if (!editingItemId) await ensurePersonalVault();
     const encrypted = JSON.parse(
@@ -1059,7 +1053,7 @@ async function handleItemSubmit(event) {
   } catch (err) {
     showBanner(banner, errorMessage(err, "Failed to save the item."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -1070,6 +1064,8 @@ async function handleDeleteItem() {
   if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return;
   const banner = $("workspace-banner");
   clearBanner(banner);
+  const button = $("detail-delete");
+  setBusy(button, true, "Deleting…");
   try {
     await apiDelete(`/api/v1/items/${selectedItemId}`);
     selectedItemId = null;
@@ -1079,6 +1075,8 @@ async function handleDeleteItem() {
     showBanner(banner, "Item deleted.", "ok");
   } catch (err) {
     showBanner(banner, errorMessage(err, "Failed to delete the item."), "error");
+  } finally {
+    setBusy(button, false);
   }
 }
 
@@ -1190,12 +1188,16 @@ function bindAuthEvents() {
 
 function bindWorkspaceEvents() {
   $("kv-refresh-sync").addEventListener("click", async () => {
+    const button = $("kv-refresh-sync");
     clearBanner($("workspace-banner"));
+    setBusy(button, true, "Syncing…");
     try {
       await refreshVault();
       showBanner($("workspace-banner"), "Vault synced.", "ok");
     } catch (err) {
       showBanner($("workspace-banner"), errorMessage(err, "Sync failed."), "error");
+    } finally {
+      setBusy(button, false);
     }
   });
   $("kv-lock").addEventListener("click", lockVault);
@@ -1211,9 +1213,7 @@ function bindWorkspaceEvents() {
   $("item-gen-password").addEventListener("click", () => {
     if (!wasm) return;
     $("item-password").value = wasm.generate_password(24, true);
-    $("item-password").type = "text";
-    $("item-toggle-password").textContent = "Hide";
-    $("item-toggle-password").setAttribute("aria-pressed", "true");
+    setPasswordReveal($("item-password"), $("item-toggle-password"), true);
   });
   $("detail-toggle-password").addEventListener("click", () => {
     showDetailPassword = !showDetailPassword;
