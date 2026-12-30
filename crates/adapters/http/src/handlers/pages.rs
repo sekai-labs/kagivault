@@ -26,6 +26,15 @@ struct AccountTemplate {
     session_count: usize,
 }
 
+#[derive(Template)]
+#[template(path = "design.html")]
+struct DesignTemplate {
+    active_nav: &'static str,
+    user_email: &'static str,
+    user_initial: &'static str,
+    preview: bool,
+}
+
 pub(crate) async fn get_login_page(State(state): State<AppState>) -> Html<String> {
     let tpl = LoginTemplate {
         public_origin: &state.public_origin,
@@ -37,22 +46,56 @@ pub(crate) async fn get_login_page(State(state): State<AppState>) -> Html<String
     )
 }
 
+fn embedded_asset(content_type: &'static str, body: &'static str) -> Response {
+    (StatusCode::OK, [(CONTENT_TYPE, content_type)], body).into_response()
+}
+
 pub(crate) async fn get_app_js() -> Response {
-    (
-        StatusCode::OK,
-        [(CONTENT_TYPE, "application/javascript; charset=utf-8")],
+    embedded_asset(
+        "application/javascript; charset=utf-8",
         include_str!("../../assets/app.js"),
     )
-        .into_response()
 }
 
 pub(crate) async fn get_app_css() -> Response {
-    (
-        StatusCode::OK,
-        [(CONTENT_TYPE, "text/css; charset=utf-8")],
+    embedded_asset(
+        "text/css; charset=utf-8",
         include_str!("../../assets/app.css"),
     )
-        .into_response()
+}
+
+pub(crate) async fn get_theme_js() -> Response {
+    embedded_asset(
+        "application/javascript; charset=utf-8",
+        include_str!("../../assets/theme.js"),
+    )
+}
+
+pub(crate) async fn get_ui_js() -> Response {
+    embedded_asset(
+        "application/javascript; charset=utf-8",
+        include_str!("../../assets/ui.js"),
+    )
+}
+
+pub(crate) async fn get_htmx_js() -> Response {
+    embedded_asset(
+        "application/javascript; charset=utf-8",
+        include_str!("../../assets/htmx.min.js"),
+    )
+}
+
+pub(crate) async fn get_design_page() -> Html<String> {
+    let tpl = DesignTemplate {
+        active_nav: "design",
+        user_email: "alex.morgan@acme.example",
+        user_initial: "A",
+        preview: true,
+    };
+    Html(
+        tpl.render()
+            .unwrap_or_else(|_| String::from("render error")),
+    )
 }
 
 pub(crate) async fn get_wasm_js() -> Response {

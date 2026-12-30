@@ -1,0 +1,221 @@
+{% extends "layout.html" %}
+
+{% block title %}Design system — Kagivault{% endblock %}
+{% block topbar_context %}Design system{% endblock %}
+
+{% block page_title %}Design system and layout{% endblock %}
+{% block page_subtitle %}Shared tokens, components, and application shell used by every Kagivault screen.{% endblock %}
+{% block page_actions %}
+<a class="kv-btn kv-btn-secondary" href="#tokens">Tokens</a>
+<a class="kv-btn kv-btn-primary" href="#components">Components</a>
+{% endblock %}
+
+{% block content %}
+<section id="tokens" aria-labelledby="tokens-heading" class="kv-section mt-0">
+  <h2 id="tokens-heading" class="kv-section-title">Color tokens</h2>
+  <p class="kv-section-desc">Semantic tokens switch with the theme; components reference tokens rather than raw colors.</p>
+  <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-canvas"></span><span><span class="kv-swatch-name">Canvas</span><span class="kv-swatch-value">--kv-canvas</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-surface"></span><span><span class="kv-swatch-name">Surface</span><span class="kv-swatch-value">--kv-surface</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-ink"></span><span><span class="kv-swatch-name">Ink</span><span class="kv-swatch-value">--kv-ink</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-accent"></span><span><span class="kv-swatch-name">Accent</span><span class="kv-swatch-value">--kv-accent</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-soft"></span><span><span class="kv-swatch-name">Accent soft</span><span class="kv-swatch-value">--kv-accent-soft</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-success"></span><span><span class="kv-swatch-name">Success</span><span class="kv-swatch-value">--kv-success</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-warning"></span><span><span class="kv-swatch-name">Warning</span><span class="kv-swatch-value">--kv-warning</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-danger"></span><span><span class="kv-swatch-name">Danger</span><span class="kv-swatch-value">--kv-danger</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-info"></span><span><span class="kv-swatch-name">Info</span><span class="kv-swatch-value">--kv-info</span></span></div>
+    <div class="kv-swatch"><span class="kv-swatch-color kv-swatch-nav"></span><span><span class="kv-swatch-name">Navigation</span><span class="kv-swatch-value">--kv-nav</span></span></div>
+  </div>
+</section>
+
+<section aria-labelledby="type-heading" class="kv-section">
+  <h2 id="type-heading" class="kv-section-title">Typography and spacing</h2>
+  <p class="kv-section-desc">System UI type for scanning; monospace with tabular figures for keys, tokens, and IDs.</p>
+  <div class="kv-card mt-4">
+    <div class="kv-card-body space-y-5">
+      <div>
+        <p class="text-2xl font-semibold tracking-tightest text-ink">Account recovery settings</p>
+        <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-ink-muted">Body copy stays near a 70-character measure so security guidance remains readable while scanning.</p>
+      </div>
+      <div class="kv-divider"></div>
+      <div class="grid gap-4 sm:grid-cols-3">
+        <div><p class="text-xs font-semibold uppercase tracking-wider text-ink-muted">Micro label</p><p class="mt-1 text-sm text-ink">Section context</p></div>
+        <div><p class="kv-label mb-0">Field label</p><p class="mt-1 text-sm text-ink-secondary">Persistent label above every control</p></div>
+        <div><p class="text-xs font-semibold text-ink-muted">Identifier</p><p class="kv-mono mt-1 break-all text-ink">org_7f3a9c2e-41d8-4b0a-9a5f-93c1b2e6d104</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="components" aria-labelledby="components-heading" class="kv-section">
+  <h2 id="components-heading" class="kv-section-title">Components</h2>
+  <p class="kv-section-desc">Buttons, fields, alerts, and badges share one component class contract.</p>
+
+  <div class="mt-4 grid gap-4 lg:grid-cols-2">
+    <section class="kv-card" aria-labelledby="buttons-heading">
+      <div class="kv-card-head"><div><h3 id="buttons-heading" class="kv-card-title">Buttons</h3><p class="kv-card-desc">Four intents and compact sizing.</p></div></div>
+      <div class="kv-card-body flex flex-wrap items-center gap-2">
+        <button class="kv-btn kv-btn-primary" type="button" data-preview-action="Primary action">Primary</button>
+        <button class="kv-btn kv-btn-secondary" type="button" data-preview-action="Secondary action">Secondary</button>
+        <button class="kv-btn kv-btn-ghost" type="button" data-preview-action="Ghost action">Ghost</button>
+        <button class="kv-btn kv-btn-danger" type="button" data-preview-action="Danger action">Delete</button>
+        <button class="kv-btn kv-btn-primary" type="button" disabled>Disabled</button>
+        <button class="kv-btn kv-btn-secondary" type="button" disabled aria-busy="true"><span class="kv-spinner" aria-hidden="true"></span>Syncing</button>
+        <button class="kv-btn kv-btn-secondary kv-btn-sm" type="button" data-preview-action="Small action">Small</button>
+      </div>
+    </section>
+
+    <section class="kv-card" aria-labelledby="fields-heading">
+      <div class="kv-card-head"><div><h3 id="fields-heading" class="kv-card-title">Form controls</h3><p class="kv-card-desc">Labels, hints, and inline errors stay linked.</p></div></div>
+      <div class="kv-card-body grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="kv-label" for="demo-email">Email address</label>
+          <input class="kv-input" id="demo-email" type="email" value="alex.morgan@acme.example" autocomplete="username">
+          <p class="kv-help">Used for sign-in and security notices.</p>
+        </div>
+        <div>
+          <label class="kv-label" for="demo-role">Role</label>
+          <select class="kv-select" id="demo-role">
+            <option>Member</option>
+            <option selected>Manager</option>
+            <option>Admin</option>
+          </select>
+          <p class="kv-help">Controls organization permissions.</p>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="kv-label" for="demo-token">Invitation token</label>
+          <input class="kv-input kv-mono" id="demo-token" type="text" value="kv_inv_9c4f2a71" aria-invalid="true" aria-describedby="demo-token-error">
+          <span class="kv-error" id="demo-token-error">This token has expired. Request a new invitation.</span>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="kv-label" for="demo-note">Note</label>
+          <textarea class="kv-textarea" id="demo-note" rows="3">Rotate the shared certificate after the vendor confirms the new endpoint.</textarea>
+        </div>
+        <label class="flex items-start gap-2.5 text-sm text-ink sm:col-span-2">
+          <input class="kv-checkbox mt-0.5" type="checkbox" checked>
+          <span>Require two-step login for every member</span>
+        </label>
+      </div>
+    </section>
+  </div>
+
+  <div class="mt-4 grid gap-4 lg:grid-cols-2">
+    <section class="kv-card" aria-labelledby="alerts-heading">
+      <div class="kv-card-head"><div><h3 id="alerts-heading" class="kv-card-title">Alerts and badges</h3><p class="kv-card-desc">Status always pairs color with text or icon.</p></div></div>
+      <div class="kv-card-body space-y-3">
+        <div class="kv-alert kv-alert-success" role="status">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><p class="kv-alert-title">Vault synced</p><p>All encrypted items are up to date.</p></div>
+        </div>
+        <div class="kv-alert kv-alert-error" role="alert">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v5.5M12 16.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div><p class="kv-alert-title">Could not save item</p><p>Your session expired. Sign in again to continue.</p></div>
+        </div>
+        <div class="kv-alert kv-alert-warning" role="status">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4 3.5 19h17L12 4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.5v4.5M12 16.6v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div><p class="kv-alert-title">Unverified domain</p><p>Confirm the origin before autofilling credentials.</p></div>
+        </div>
+        <div class="kv-alert kv-alert-info" role="status">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5V16M12 7.6v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div><p class="kv-alert-title">Decrypted locally</p><p>Item contents never leave this browser.</p></div>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-1">
+          <span class="kv-badge kv-badge-success"><span class="kv-dot"></span>Active</span>
+          <span class="kv-badge kv-badge-warning"><span class="kv-dot"></span>Pending</span>
+          <span class="kv-badge kv-badge-danger"><span class="kv-dot"></span>Revoked</span>
+          <span class="kv-badge kv-badge-accent">TOTP</span>
+          <span class="kv-badge kv-badge-neutral">Member</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="kv-card" aria-labelledby="cards-heading">
+      <div class="kv-card-head">
+        <div><h3 id="cards-heading" class="kv-card-title">List rows and panels</h3><p class="kv-card-desc">Dense rows for sessions and audit events.</p></div>
+        <span class="kv-badge kv-badge-accent">2 active</span>
+      </div>
+      <div>
+        <div class="kv-row">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-ink">Current session</p>
+            <p class="mt-0.5 text-xs text-ink-muted">Firefox on Linux · Last seen just now</p>
+          </div>
+          <span class="kv-badge kv-badge-success">Active</span>
+        </div>
+        <div class="kv-row">
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-ink">Work laptop</p>
+            <p class="mt-0.5 text-xs text-ink-muted">Chrome on macOS · Last seen 2 hours ago</p>
+          </div>
+          <button class="kv-btn kv-btn-danger kv-btn-sm" type="button" data-preview-action="Revoke session">Revoke</button>
+        </div>
+        <div class="kv-row">
+          <div class="min-w-0">
+            <p class="kv-mono truncate text-xs text-ink-secondary">org_7f3a9c2e-41d8-4b0a-9a5f-93c1b2e6d104</p>
+            <p class="mt-0.5 text-xs text-ink-muted">Organization ID</p>
+          </div>
+          <button class="kv-btn kv-btn-secondary kv-btn-sm" type="button" data-preview-action="Copy organization ID">Copy</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>
+
+<section id="states" aria-labelledby="states-heading" class="kv-section">
+  <h2 id="states-heading" class="kv-section-title">Interface states</h2>
+  <p class="kv-section-desc">Loading, empty, error, and success states keep the same panel geometry to prevent layout shift.</p>
+
+  <div class="kv-state-grid mt-4">
+    <section class="kv-card" aria-labelledby="state-loading-heading">
+      <div class="kv-card-head"><h3 id="state-loading-heading" class="kv-card-title">Loading</h3></div>
+      <div class="kv-card-body space-y-3" aria-busy="true" aria-label="Loading items">
+        <div class="flex items-center gap-3">
+          <div class="kv-skeleton h-9 w-9 rounded-full"></div>
+          <div class="flex-1 space-y-2"><div class="kv-skeleton h-3.5 w-2/5"></div><div class="kv-skeleton h-3 w-3/5"></div></div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="kv-skeleton h-9 w-9 rounded-full"></div>
+          <div class="flex-1 space-y-2"><div class="kv-skeleton h-3.5 w-1/2"></div><div class="kv-skeleton h-3 w-1/3"></div></div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="kv-skeleton h-9 w-9 rounded-full"></div>
+          <div class="flex-1 space-y-2"><div class="kv-skeleton h-3.5 w-1/3"></div><div class="kv-skeleton h-3 w-2/3"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="kv-card" aria-labelledby="state-empty-heading">
+      <div class="kv-card-head"><h3 id="state-empty-heading" class="kv-card-title">Empty</h3></div>
+      <div class="kv-empty">
+        <span class="kv-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" class="h-5 w-5"><rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.8"/></svg>
+        </span>
+        <p class="kv-empty-title">No items yet</p>
+        <p class="kv-empty-text">Create your first login item to store a username, password, and website.</p>
+      </div>
+    </section>
+
+    <section class="kv-card" aria-labelledby="state-error-heading">
+      <div class="kv-card-head"><h3 id="state-error-heading" class="kv-card-title">Error</h3></div>
+      <div class="kv-card-body space-y-3">
+        <div class="kv-alert kv-alert-error" role="alert">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v5.5M12 16.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div><p class="kv-alert-title">Sync failed</p><p>Check your connection and try again. Reference: 6d4f1a2e</p></div>
+        </div>
+        <button class="kv-btn kv-btn-secondary" type="button" data-preview-action="Retry sync">Retry sync</button>
+      </div>
+    </section>
+
+    <section class="kv-card" aria-labelledby="state-success-heading">
+      <div class="kv-card-head"><h3 id="state-success-heading" class="kv-card-title">Success</h3></div>
+      <div class="kv-card-body space-y-3">
+        <div class="kv-alert kv-alert-success" role="status">
+          <svg class="kv-alert-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><p class="kv-alert-title">Item saved</p><p>Your encrypted login is available on every signed-in device.</p></div>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-ink-muted"><span class="kv-badge kv-badge-success">Encrypted</span> KGV1 envelope</div>
+      </div>
+    </section>
+  </div>
+</section>
+{% endblock %}

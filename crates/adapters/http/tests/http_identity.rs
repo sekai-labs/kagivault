@@ -150,6 +150,58 @@ async fn body_json(resp: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
+async fn design_system_page_and_shell_assets_render_in_dev_mode() {
+    let mut state = test_state(Arc::new(MemoryIdentityStore::new()));
+    state.dev_mode = true;
+    let app = router(state);
+
+    let page = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/app/design")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    let body = page.into_body().collect().await.unwrap().to_bytes();
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("data-theme-toggle"));
+    assert!(html.contains("data-app-shell"));
+    assert!(html.contains("data-nav-toggle"));
+    assert!(html.contains("/app/assets/ui.js"));
+    assert!(!html.contains("cdn.tailwindcss"));
+
+    for asset in ["theme.js", "ui.js", "htmx.min.js"] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/app/assets/{asset}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{asset}");
+    }
+
+    let closed = router(test_state(Arc::new(MemoryIdentityStore::new())));
+    let missing = closed
+        .oneshot(
+            Request::builder()
+                .uri("/app/design")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn register_login_cookie_csrf_origin_2fa_and_cross_account_404() {
     let store = Arc::new(MemoryIdentityStore::new());
     let state = test_state(Arc::clone(&store));

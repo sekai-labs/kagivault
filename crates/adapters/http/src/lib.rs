@@ -292,12 +292,15 @@ pub fn router(state: AppState) -> Router {
         )
         .layer(middleware::from_fn(auth::api_no_store));
 
-    let app_pages = Router::new()
+    let mut app_pages = Router::new()
         .route("/login", get(handlers::pages::get_login_page))
         .route("/vault", get(handlers::pages::get_login_page))
         .route("/account", get(handlers::pages::get_account_page))
         .route("/assets/app.css", get(handlers::pages::get_app_css))
         .route("/assets/app.js", get(handlers::pages::get_app_js))
+        .route("/assets/theme.js", get(handlers::pages::get_theme_js))
+        .route("/assets/ui.js", get(handlers::pages::get_ui_js))
+        .route("/assets/htmx.min.js", get(handlers::pages::get_htmx_js))
         .route(
             "/assets/kagivault_web_wasm.js",
             get(handlers::pages::get_wasm_js),
@@ -308,6 +311,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/orgs", get(handlers::org::get_orgs_page))
         .route("/orgs/{org_id}", get(handlers::org::get_org_page));
+    if state.dev_mode {
+        app_pages = app_pages.route("/design", get(handlers::pages::get_design_page));
+    }
 
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/app/vault") }))
