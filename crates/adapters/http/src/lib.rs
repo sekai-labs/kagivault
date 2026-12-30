@@ -23,23 +23,18 @@ use kagivault_application::ports::{
     OrganizationUnitOfWorkFactory, RateLimiterPort, SecretsUnitOfWorkFactory, TokenHasher,
     VaultUnitOfWorkFactory,
 };
-use kagivault_domain::{AccountId, SessionPolicy};
+use kagivault_domain::SessionPolicy;
 
 use crate::auth::security_headers_and_origin;
 
 pub mod auth;
 pub mod handlers;
+pub mod handshake;
 pub mod json;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
-/// Ephemeral server-side state between `/start` and `/finish` handshakes.
-#[derive(Clone)]
-pub(crate) struct PendingHandshake {
-    account_id: Option<AccountId>,
-    opaque_state: Vec<u8>,
-    expires_at: i64,
-}
+use crate::handshake::{PendingHandshake, PendingRegistration};
 
 /// Shared application state for the HTTP adapter.
 #[derive(Clone)]
@@ -64,7 +59,7 @@ pub struct AppState {
     pub envelope_validator: Option<Arc<dyn EnvelopeValidatorPort>>,
     pub blob_store: Option<Arc<dyn BlobStorePort>>,
     pub secrets_factory: Option<Arc<dyn SecretsUnitOfWorkFactory>>,
-    pending_registrations: Arc<Mutex<HashMap<String, AccountId>>>,
+    pending_registrations: Arc<Mutex<HashMap<String, PendingRegistration>>>,
     pending_logins: Arc<Mutex<HashMap<String, PendingHandshake>>>,
 }
 

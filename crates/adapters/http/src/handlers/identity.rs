@@ -14,8 +14,7 @@ use kagivault_application::identity::{
 use kagivault_application::ports::FactorCipherPort;
 use kagivault_domain::AccountStatus;
 use kagivault_domain::{
-    AccountId, DeviceId, DeviceName, DisplayName, Email, Seconds, SessionId, SessionState,
-    TwoFactorMethod,
+    DeviceId, DeviceName, DisplayName, Email, Seconds, SessionId, SessionState, TwoFactorMethod,
 };
 use kagivault_protocol::ErrorCode;
 use kagivault_protocol::auth::{
@@ -31,12 +30,13 @@ use kagivault_protocol::{
     CRYPTO_SUITE, OpaqueMessage, PROTOCOL_VERSION, Salt, SecretString, VersionResponse,
 };
 
+use crate::AppState;
 use crate::auth::{
     api_error, authenticate_request, authenticate_request_allow_pending, build_session_response,
     clear_session_cookie, header_email, map_app_err, map_device_kind, map_two_factor_method,
 };
+use crate::handshake::{self, PendingHandshake, PendingRegistration};
 use crate::json::ApiJson;
-use crate::{AppState, PendingHandshake};
 
 fn factor_key_version(state: &AppState) -> u32 {
     let _ = state;
@@ -87,8 +87,25 @@ pub(crate) async fn post_register_start(
     .await
     .map_err(|e| map_app_err(&state, e))?;
 
-    if let Ok(mut map) = state.pending_registrations.lock() {
-        map.insert(email.as_str().to_owned(), out.account_id);
+    let now = state.clock.now();
+    let stored = state
+        .pending_registrations
+        .lock()
+        .ok()
+        .is_some_and(|mut map| {
+            handshake::insert_registration(
+                &mut map,
+                email.as_str().to_owned(),
+                PendingRegistration::new(out.account_id, now),
+                now,
+            )
+        });
+    if !stored {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Unavailable,
+            state.ids.next_uuid(),
+        ));
     }
 
     Ok(Json(RegistrationStartResponse {
@@ -122,8 +139,8 @@ pub(crate) async fn post_register_finish(
         .pending_registrations
         .lock()
         .ok()
-        .and_then(|mut m| m.remove(email.as_str()))
-        .unwrap_or_else(|| AccountId::from_uuid(state.ids.next_uuid()));
+        .and_then(|mut m| handshake::take_registration(&mut m, email.as_str(), state.clock.now()))
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Unauthorized))?;
 
     let invite_token = headers
         .get("x-kagivault-invite-token")
@@ -292,15 +309,21 @@ pub(crate) async fn post_login_start(
     .await
     .map_err(|e| map_app_err(&state, e))?;
 
-    if let Ok(mut map) = state.pending_logins.lock() {
-        map.insert(
+    let now = state.clock.now();
+    let stored = state.pending_logins.lock().ok().is_some_and(|mut map| {
+        handshake::insert_login(
+            &mut map,
             req.email,
-            PendingHandshake {
-                account_id: out.account_id,
-                opaque_state: out.opaque_state,
-                expires_at: state.clock.now().as_secs() + 300,
-            },
-        );
+            PendingHandshake::new(out.account_id, out.opaque_state, now),
+            now,
+        )
+    });
+    if !stored {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Unavailable,
+            state.ids.next_uuid(),
+        ));
     }
 
     Ok(Json(LoginStartResponse {
@@ -358,16 +381,12 @@ fn take_pending(state: &AppState, key: &str, recovery: bool) -> Result<PendingHa
     } else {
         key.to_owned()
     };
-    let pending = state
+    state
         .pending_logins
         .lock()
         .ok()
-        .and_then(|mut m| m.remove(&map_key))
-        .ok_or_else(|| map_app_err(state, ApplicationError::Unauthorized))?;
-    if pending.expires_at < state.clock.now().as_secs() {
-        return Err(map_app_err(state, ApplicationError::Unauthorized));
-    }
-    Ok(pending)
+        .and_then(|mut m| handshake::take_login(&mut m, &map_key, state.clock.now()))
+        .ok_or_else(|| map_app_err(state, ApplicationError::Unauthorized))
 }
 
 pub(crate) async fn get_session_info(
@@ -676,15 +695,21 @@ pub(crate) async fn post_recovery_start(
     .await
     .map_err(|e| map_app_err(&state, e))?;
 
-    if let Ok(mut map) = state.pending_logins.lock() {
-        map.insert(
+    let now = state.clock.now();
+    let stored = state.pending_logins.lock().ok().is_some_and(|mut map| {
+        handshake::insert_login(
+            &mut map,
             format!("recovery:{}", req.email),
-            PendingHandshake {
-                account_id: out.account_id,
-                opaque_state: out.opaque_state,
-                expires_at: state.clock.now().as_secs() + 300,
-            },
-        );
+            PendingHandshake::new(out.account_id, out.opaque_state, now),
+            now,
+        )
+    });
+    if !stored {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Unavailable,
+            state.ids.next_uuid(),
+        ));
     }
 
     Ok(Json(LoginStartResponse {
