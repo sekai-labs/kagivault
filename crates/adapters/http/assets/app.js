@@ -128,6 +128,12 @@ function setButtonLabel(button, label) {
   else button.textContent = label;
 }
 
+function accountHandle(email) {
+  const value = (email || "").trim();
+  const at = value.indexOf("@");
+  return at > 0 ? value.slice(0, at) : value;
+}
+
 async function apiRequest(method, path, body, extraHeaders = {}) {
   const headers = { ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -744,9 +750,13 @@ async function enterVault() {
   setHidden($("workspace-shell"), false);
   setHidden($("onboarding-panel"), true);
   setHidden($("twofactor-panel"), true);
-  if ($("session-email")) $("session-email").textContent = sessionEmail;
+  const handle = accountHandle(sessionEmail);
+  if ($("session-email")) {
+    $("session-email").textContent = handle;
+    $("session-email").title = sessionEmail;
+  }
   if ($("session-initial")) {
-    $("session-initial").textContent = sessionEmail ? sessionEmail.slice(0, 1).toUpperCase() : "";
+    $("session-initial").textContent = handle ? handle.slice(0, 1).toUpperCase() : "";
   }
   selectedItemId = null;
   editingItemId = null;
