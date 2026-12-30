@@ -634,6 +634,10 @@
     @apply flex flex-wrap gap-2;
   }
 
+  .kv-auth-actions .kv-btn {
+    @apply flex-1;
+  }
+
   .kv-auth-note {
     @apply mt-4 flex items-start gap-2 text-xs leading-relaxed text-ink-muted;
   }
