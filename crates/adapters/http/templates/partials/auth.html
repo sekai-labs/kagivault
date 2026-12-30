@@ -1,0 +1,148 @@
+<a class="kv-skip-link" href="#auth-main">Skip to main content</a>
+<div id="auth-shell" class="kv-auth">
+  <header class="kv-auth-header">
+    <div class="kv-auth-brand">
+      <span class="kv-auth-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4"><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" fill="currentColor" opacity=".22"/><path d="M12 3 5 6v5.5c0 4.4 2.9 8.2 7 9.5 4.1-1.3 7-5.1 7-9.5V6l-7-3Z" stroke="currentColor" stroke-width="1.7"/></svg>
+      </span>
+      <span class="kv-auth-brand-name">Kagivault</span>
+    </div>
+    <button class="kv-icon-button" type="button" data-theme-toggle aria-label="Toggle theme" aria-pressed="false">
+      <svg class="kv-theme-sun h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M12 2.5v2M12 19.5v2M4.5 4.5l1.4 1.4M18.1 18.1l1.4 1.4M2.5 12h2M19.5 12h2M4.5 19.5l1.4-1.4M18.1 5.9l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <svg class="kv-theme-moon h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </header>
+
+  <main id="auth-main" data-page="vault" data-invite-only="{{ invite_only }}" data-public-origin="{{ public_origin }}" class="kv-auth-main">
+    <div class="kv-auth-card">
+      <div id="auth-banner" class="kv-alert hidden mb-4" role="status" aria-live="polite"></div>
+
+      <div id="auth-view">
+        <div class="mb-6">
+          <p id="auth-eyebrow" class="kv-auth-eyebrow">Personal vault</p>
+          <h1 id="auth-heading" class="kv-auth-title">Sign in to your vault</h1>
+          <p id="auth-subtitle" class="kv-auth-desc">Use your master password and Secret Key to decrypt your vault in this browser.</p>
+        </div>
+
+        <div id="auth-tabs" class="kv-auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button id="tab-login" type="button" role="tab" class="kv-auth-tab" aria-selected="true" aria-controls="kv-auth-form" tabindex="0">Log in</button>
+          <button id="tab-register" type="button" role="tab" class="kv-auth-tab" aria-selected="false" aria-controls="kv-auth-form" tabindex="-1">Create account</button>
+        </div>
+
+        <form novalidate id="kv-auth-form" role="tabpanel" aria-labelledby="tab-login" class="space-y-4" autocomplete="on">
+          <div id="register-fields" class="hidden space-y-4">
+            <div>
+              <label for="kv-display-name" class="kv-label">Display name <span class="font-normal text-ink-muted">(optional)</span></label>
+              <input id="kv-display-name" name="name" type="text" autocomplete="name" placeholder="User" class="kv-input">
+            </div>
+            <div id="invite-field" class="hidden">
+              <label for="kv-invite" class="kv-label">Invitation token</label>
+              <input id="kv-invite" name="invite" type="text" autocomplete="off" spellcheck="false" class="kv-input kv-mono" aria-describedby="kv-invite-error">
+              <span id="kv-invite-error" class="kv-error hidden" role="alert"></span>
+            </div>
+          </div>
+
+          <div>
+            <label for="kv-email" class="kv-label">Email address</label>
+            <input id="kv-email" name="email" type="email" autocomplete="username" required placeholder="you@example.com" class="kv-input" aria-describedby="kv-email-error">
+            <span id="kv-email-error" class="kv-error hidden" role="alert"></span>
+          </div>
+
+          <div>
+            <label for="kv-password" class="kv-label">Master password</label>
+            <div class="kv-auth-field-row">
+              <input id="kv-password" name="password" type="password" autocomplete="current-password" required class="kv-input" aria-describedby="kv-password-error">
+              <button id="kv-reveal-password" class="kv-btn kv-btn-secondary kv-btn-sm" type="button" aria-pressed="false" data-label-show="Show master password" data-label-hide="Hide master password" aria-label="Show master password">Show</button>
+            </div>
+            <span id="kv-password-error" class="kv-error hidden" role="alert"></span>
+          </div>
+
+          <div>
+            <label for="kv-secret-key" class="kv-label">Secret key</label>
+            <div class="kv-auth-field-row">
+              <input id="kv-secret-key" type="password" autocomplete="off" spellcheck="false" pattern="[0-9a-fA-F]{64}" required class="kv-input kv-mono" aria-describedby="secret-key-hint kv-secret-key-error">
+              <button id="kv-reveal-secret" class="kv-btn kv-btn-secondary kv-btn-sm" type="button" aria-pressed="false" data-label-show="Show secret key" data-label-hide="Hide secret key" aria-label="Show secret key">Show</button>
+            </div>
+            <span id="kv-secret-key-error" class="kv-error hidden" role="alert"></span>
+            <p id="secret-key-hint" class="kv-help">64-character hex key. Used only in this browser; it is never sent to the server and cannot be recovered if lost.</p>
+            <input id="kv-salt" type="hidden">
+            <div class="kv-auth-actions mt-3">
+              <button id="kv-gen-key" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Generate secret key</button>
+              <button id="kv-copy-secret" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Copy</button>
+              <button id="kv-download-secret" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Download emergency kit</button>
+            </div>
+          </div>
+
+          <div id="register-confirm-field" class="hidden">
+            <label class="flex items-start gap-2.5 text-sm text-ink">
+              <input id="kv-secret-saved" type="checkbox" class="kv-checkbox mt-0.5">
+              <span>I have saved my Secret Key in a safe place.</span>
+            </label>
+            <span id="kv-secret-saved-error" class="kv-error hidden" role="alert"></span>
+          </div>
+
+          <button id="kv-submit" class="kv-btn kv-btn-primary w-full" type="submit">Log in</button>
+          <button id="kv-resend-verification" class="kv-btn kv-btn-ghost w-full" type="button">Resend verification email</button>
+        </form>
+      </div>
+
+      <div id="twofactor-panel" class="hidden space-y-4">
+        <div>
+          <p class="kv-auth-eyebrow">Two-step login</p>
+          <h2 id="twofactor-title" tabindex="-1" class="kv-auth-title">Verify it’s you</h2>
+          <p class="kv-auth-desc">Enter a code from your authenticator app or a recovery code.</p>
+        </div>
+        <form novalidate id="kv-2fa-form" class="space-y-4">
+          <div>
+            <label for="kv-2fa-method" class="kv-label">Verification method</label>
+            <select id="kv-2fa-method" class="kv-select">
+              <option value="totp">Authenticator code</option>
+              <option value="recovery_code">Recovery code</option>
+            </select>
+          </div>
+          <div>
+            <label for="kv-2fa-proof" class="kv-label">Code</label>
+            <input id="kv-2fa-proof" type="text" inputmode="numeric" autocomplete="one-time-code" class="kv-input kv-mono" aria-describedby="kv-2fa-proof-error">
+            <span id="kv-2fa-proof-error" class="kv-error hidden" role="alert"></span>
+          </div>
+          <div class="kv-auth-actions">
+            <button id="kv-2fa-verify" class="kv-btn kv-btn-primary flex-1" type="submit">Verify</button>
+            <button id="kv-2fa-cancel" class="kv-btn kv-btn-secondary" type="button">Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="onboarding-panel" class="hidden space-y-5">
+        <div>
+          <p class="kv-auth-eyebrow text-success-ink">Account created</p>
+          <h2 id="onboarding-title" tabindex="-1" class="kv-auth-title">Save your Secret Key</h2>
+          <p class="kv-auth-desc">Your Secret Key is required to unlock your vault on every device. We cannot recover it if you lose it.</p>
+        </div>
+        <div class="kv-kit">
+          <p class="text-base font-semibold text-ink">Kagivault Emergency Kit</p>
+          <p class="mt-1 text-xs text-ink-muted">Account: <span id="onboarding-email" class="font-medium text-ink"></span></p>
+          <p class="kv-label mt-3">Secret Key</p>
+          <pre id="onboarding-secret" class="kv-code mt-1 whitespace-pre-wrap break-all"></pre>
+          <div class="kv-auth-actions mt-3">
+            <button id="onboarding-copy" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Copy Secret Key</button>
+            <button id="onboarding-download" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">Download emergency kit</button>
+          </div>
+        </div>
+        <label class="flex items-start gap-2.5 text-sm text-ink">
+          <input id="onboarding-confirm" type="checkbox" class="kv-checkbox mt-0.5">
+          <span>I have saved my Secret Key and emergency kit.</span>
+        </label>
+        <button id="onboarding-continue" class="kv-btn kv-btn-primary w-full" type="button" disabled>Continue to log in</button>
+      </div>
+    </div>
+    <p class="kv-auth-note">
+      <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5 shrink-0" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg>
+      <span>Your master password and Secret Key never leave this browser.</span>
+    </p>
+  </main>
+</div>

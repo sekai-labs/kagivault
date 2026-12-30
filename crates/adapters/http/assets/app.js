@@ -18,6 +18,7 @@ const ERROR_TEXT = {
 };
 
 let wasm = null;
+let wasmReady = false;
 let csrfToken = "";
 let sessionEmail = "";
 let currentSaltHex = "";
@@ -59,10 +60,7 @@ function setHidden(el, hide) {
   if (el) el.classList.toggle("hidden", hide);
 }
 
-const BANNER_BASE = "mb-4 rounded-md border px-4 py-3 text-sm font-medium";
-const BANNER_ERROR = "border-[#cb263a]/30 bg-[#ffecf0] text-[#951b2a]";
-const BANNER_OK = "border-[#0c8018]/30 bg-[#d5f3d8] text-[#08510f]";
-const FIELD_ERROR_CLASS = "mt-1.5 block text-xs font-medium text-[#cb263a]";
+const FIELD_ERROR_CLASS = "kv-error field-error";
 const BTN_PRIMARY = "inline-flex items-center justify-center gap-2 rounded-md bg-[#175ddc] px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1a41ac] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 const BTN_SECONDARY = "inline-flex items-center justify-center gap-2 rounded-md border border-[#b4c2d4] bg-white px-3.5 py-2 text-sm font-semibold text-[#1b2029] shadow-sm transition hover:bg-[#f3f6f9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#175ddc] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 const BTN_DANGER = "inline-flex items-center justify-center gap-2 rounded-md bg-[#cb263a] px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#951b2a] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#cb263a] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
@@ -71,21 +69,21 @@ const BTN_SMALL = "px-2.5 py-1.5 text-xs";
 function showBanner(el, text, kind = "error") {
   if (!el) return;
   el.textContent = text;
-  el.className = `${BANNER_BASE} ${kind === "error" ? BANNER_ERROR : BANNER_OK}`;
+  el.className = "kv-alert mb-4 " + (kind === "error" ? "kv-alert-error" : "kv-alert-success");
   el.setAttribute("role", kind === "error" ? "alert" : "status");
 }
 
 function clearBanner(el) {
   if (!el) return;
   el.textContent = "";
-  el.className = `${BANNER_BASE} hidden`;
+  el.className = "kv-alert mb-4 hidden";
 }
 
 function clearFieldErrors(form) {
   if (!form) return;
   form.querySelectorAll(".field-error").forEach((el) => {
     el.textContent = "";
-    el.className = "mt-1.5 hidden text-xs font-medium text-[#cb263a] field-error";
+    el.classList.add("hidden");
   });
   form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
 }
@@ -94,7 +92,25 @@ function setFieldError(input, errorEl, message) {
   if (input) input.setAttribute("aria-invalid", "true");
   if (errorEl) {
     errorEl.textContent = message;
-    errorEl.className = `${FIELD_ERROR_CLASS} field-error`;
+    errorEl.className = FIELD_ERROR_CLASS;
+    errorEl.classList.remove("hidden");
+  }
+}
+
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) {
+    if (!button.dataset.busyLabel) button.dataset.busyLabel = button.textContent;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    const spinner = document.createElement("span");
+    spinner.className = "kv-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    button.replaceChildren(spinner, document.createTextNode(label || ""));
+  } else {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    button.textContent = button.dataset.busyLabel || button.textContent;
   }
 }
 
@@ -179,11 +195,18 @@ async function copyText(text) {
 async function copyWithFeedback(button, text, banner = null) {
   const ok = await copyText(text);
   if (button) {
-    const old = button.textContent;
+    if (!button.dataset.copyLabel) button.dataset.copyLabel = button.textContent;
+    if (button.dataset.copyTimer) clearTimeout(Number(button.dataset.copyTimer));
     button.textContent = ok ? "Copied" : "Copy failed";
-    setTimeout(() => {
-      if (button.isConnected) button.textContent = old;
+    const timer = setTimeout(() => {
+      if (button.isConnected) button.textContent = button.dataset.copyLabel;
+      delete button.dataset.copyTimer;
     }, 1200);
+    button.dataset.copyTimer = String(timer);
+  }
+  const status = $("copy-status");
+  if (status) {
+    status.textContent = ok ? "Copied to clipboard." : "Could not copy to clipboard.";
   }
   if (!ok && banner) showBanner(banner, "Could not copy to clipboard.", "error");
 }
@@ -219,6 +242,7 @@ function emergencyKitText(email, secretKey) {
 async function initWasm() {
   await init("/app/assets/kagivault_web_wasm_bg.wasm");
   wasm = new WasmClient();
+  wasmReady = true;
 }
 
 async function getSessionInfo() {
@@ -235,14 +259,19 @@ function setPasswordReveal(input, button, show) {
   input.type = show ? "text" : "password";
   button.textContent = show ? "Hide" : "Show";
   button.setAttribute("aria-pressed", show ? "true" : "false");
+  const label = show ? button.dataset.labelHide : button.dataset.labelShow;
+  if (label) button.setAttribute("aria-label", label);
+}
+
+function resetReveal(inputId, buttonId) {
+  setPasswordReveal($(inputId), $(buttonId), false);
 }
 
 function showAuthShell() {
   setHidden($("auth-shell"), false);
   setHidden($("unlock-shell"), true);
   setHidden($("workspace-shell"), true);
-  setHidden($("auth-tabs"), false);
-  setHidden($("kv-auth-form"), false);
+  setHidden($("auth-view"), false);
   setHidden($("twofactor-panel"), true);
   setHidden($("onboarding-panel"), true);
 }
@@ -254,6 +283,9 @@ function showUnlockPanel() {
   if ($("unlock-email")) $("unlock-email").textContent = sessionEmail;
   if ($("kv-unlock-password")) $("kv-unlock-password").value = "";
   if ($("kv-unlock-secret-key")) $("kv-unlock-secret-key").value = "";
+  clearFieldErrors($("kv-unlock-form"));
+  resetReveal("kv-unlock-password", "kv-unlock-reveal-password");
+  resetReveal("kv-unlock-secret-key", "kv-unlock-reveal-secret");
   clearBanner($("unlock-banner"));
   setTimeout(() => $("kv-unlock-password")?.focus(), 0);
 }
@@ -261,43 +293,56 @@ function showUnlockPanel() {
 function showOnboarding(email, secretKey) {
   onboardingEmail = email;
   onboardingSecret = secretKey;
-  setHidden($("auth-tabs"), true);
-  setHidden($("kv-auth-form"), true);
+  setHidden($("auth-view"), true);
   setHidden($("twofactor-panel"), true);
   setHidden($("onboarding-panel"), false);
   $("onboarding-email").textContent = email;
   $("onboarding-secret").textContent = secretKey;
   $("onboarding-confirm").checked = false;
   $("onboarding-continue").disabled = true;
+  $("onboarding-title")?.focus();
 }
 
 function setAuthMode(mode, opts = {}) {
   activeMode = mode;
   const register = mode === "register";
+  clearBanner($("auth-banner"));
+  clearFieldErrors($("kv-auth-form"));
+  $("kv-password").value = "";
+  resetReveal("kv-password", "kv-reveal-password");
+  resetReveal("kv-secret-key", "kv-reveal-secret");
   setHidden($("register-fields"), !register);
   setHidden($("register-confirm-field"), !register);
   setHidden($("kv-gen-key"), !register);
   setHidden($("invite-field"), !register || !inviteOnly);
   setHidden($("kv-resend-verification"), register);
-  const tabBase = "flex-1 border-b-2 px-3 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#175ddc]";
-  $("tab-login").className = `${tabBase} ${register ? "border-transparent text-[#606d91] hover:text-[#1b2029]" : "border-[#175ddc] text-[#175ddc]"}`;
-  $("tab-register").className = `${tabBase} ${register ? "border-[#175ddc] text-[#175ddc]" : "border-transparent text-[#606d91] hover:text-[#1b2029]"}`;
-  $("tab-login").setAttribute("aria-selected", register ? "false" : "true");
-  $("tab-register").setAttribute("aria-selected", register ? "true" : "false");
-  $("kv-submit").textContent = register ? "Create Account" : "Sign In";
+  for (const [tabId, active] of [
+    ["tab-login", !register],
+    ["tab-register", register],
+  ]) {
+    const tab = $(tabId);
+    tab.setAttribute("aria-selected", active ? "true" : "false");
+    tab.setAttribute("tabindex", active ? "0" : "-1");
+  }
+  $("kv-auth-form").setAttribute("aria-labelledby", register ? "tab-register" : "tab-login");
+  $("auth-eyebrow").textContent = register ? "Create account" : "Personal vault";
+  $("auth-heading").textContent = register ? "Create your vault" : "Sign in to your vault";
+  $("auth-subtitle").textContent = register
+    ? "Choose a master password and generate a Secret Key. Both are required to unlock your vault."
+    : "Use your master password and Secret Key to decrypt your vault in this browser.";
+  $("kv-submit").textContent = register ? "Create account" : "Log in";
   $("kv-password").setAttribute("autocomplete", register ? "new-password" : "current-password");
   $("kv-invite").required = register && inviteOnly;
-  if (register) {
-    const regenerate = opts.regenerate === true || needsFreshRegistration;
-    if (regenerate || !$("kv-salt").value) {
+  if (register && wasmReady) {
+    if (opts.regenerate === true || needsFreshRegistration || !$("kv-salt").value) {
       $("kv-salt").value = WasmClient.generate_salt();
+      needsFreshRegistration = false;
     }
-    if (regenerate || !$("kv-secret-key").value.trim()) {
+    if (opts.regenerate === true || !$("kv-secret-key").value.trim()) {
       $("kv-secret-key").value = WasmClient.generate_secret_key();
     }
-    if (regenerate) needsFreshRegistration = false;
-    $("kv-secret-saved").checked = false;
   }
+  if (register) $("kv-secret-saved").checked = false;
 }
 
 async function handleEmailVerification() {
@@ -335,7 +380,7 @@ async function handleResendVerification() {
     return;
   }
   const button = $("kv-resend-verification");
-  button.disabled = true;
+  setBusy(button, true, "Sending…");
   try {
     await apiPost("/api/v1/auth/resend-verification", { email });
     showBanner(
@@ -346,7 +391,7 @@ async function handleResendVerification() {
   } catch (err) {
     showBanner(banner, errorMessage(err, "Could not resend the verification email."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -355,8 +400,16 @@ async function handleAuthSubmit(event) {
   const banner = $("auth-banner");
   clearBanner(banner);
   if (!wasm) {
-    showBanner(banner, "The vault runtime is still loading.", "error");
+    showBanner(banner, "The vault runtime failed to load. Reload the page to try again.", "error");
     return;
+  }
+  if (activeMode === "register" && wasmReady) {
+    if (!/^[0-9a-f]{32}$/i.test($("kv-salt").value.trim())) {
+      $("kv-salt").value = WasmClient.generate_salt();
+    }
+    if (!$("kv-secret-key").value.trim()) {
+      $("kv-secret-key").value = WasmClient.generate_secret_key();
+    }
   }
   const form = $("kv-auth-form");
   clearFieldErrors(form);
@@ -400,10 +453,11 @@ async function handleAuthSubmit(event) {
     return;
   }
   const submit = $("kv-submit");
-  submit.disabled = true;
+  const registering = activeMode === "register";
+  setBusy(submit, true, registering ? "Creating account…" : "Signing in…");
   try {
     let saltHex;
-    if (activeMode === "register") {
+    if (registering) {
       saltHex = $("kv-salt").value.trim();
       if (!/^[0-9a-f]{32}$/i.test(saltHex)) {
         saltHex = WasmClient.generate_salt();
@@ -413,7 +467,7 @@ async function handleAuthSubmit(event) {
       const saltResp = await apiPost("/api/v1/auth/kdf-salt", { email });
       saltHex = b64ToHex(saltResp.accountSalt);
     }
-    if (activeMode === "register") {
+    if (registering) {
       const displayName = $("kv-display-name").value.trim() || "User";
       const startReq = JSON.parse(wasm.start_registration(password, saltHex, secretKey, invite));
       const startResp = await apiPost("/api/v1/auth/register/start", startReq, {
@@ -426,7 +480,12 @@ async function handleAuthSubmit(event) {
       };
       if (invite) finishHeaders["X-Kagivault-Invite-Token"] = invite;
       await apiPost("/api/v1/auth/register/finish", finishReq, finishHeaders);
+      wasm.lock();
+      needsFreshRegistration = true;
       $("kv-password").value = "";
+      $("kv-secret-key").value = "";
+      resetReveal("kv-password", "kv-reveal-password");
+      resetReveal("kv-secret-key", "kv-reveal-secret");
       showOnboarding(email, secretKey);
       return;
     }
@@ -451,7 +510,7 @@ async function handleAuthSubmit(event) {
     await ensurePersonalVault();
     await enterVault();
   } catch (err) {
-    if (activeMode === "register") {
+    if (registering) {
       showBanner(banner, errorMessage(err, "Registration failed. Check your details."), "error");
     } else {
       showBanner(
@@ -461,35 +520,37 @@ async function handleAuthSubmit(event) {
       );
     }
   } finally {
-    submit.disabled = false;
+    setBusy(submit, false);
   }
 }
 
 function showTwoFactorChallenge(sessionId) {
   pendingSessionId = sessionId;
-  setHidden($("auth-tabs"), true);
-  setHidden($("kv-auth-form"), true);
+  clearBanner($("auth-banner"));
+  clearFieldErrors($("kv-2fa-form"));
+  setHidden($("auth-view"), true);
   setHidden($("onboarding-panel"), true);
   setHidden($("twofactor-panel"), false);
   setHidden($("auth-shell"), false);
   setHidden($("workspace-shell"), true);
   $("kv-2fa-proof").value = "";
   $("kv-2fa-method").value = "totp";
-  setTimeout(() => $("kv-2fa-proof")?.focus(), 0);
+  $("kv-2fa-proof")?.focus();
 }
 
 async function handleTwoFactorSubmit(event) {
   event.preventDefault();
   const banner = $("auth-banner");
   clearBanner(banner);
+  clearFieldErrors($("kv-2fa-form"));
   const proof = $("kv-2fa-proof").value.trim();
   if (!proof) {
-    showBanner(banner, "Enter your verification code.", "error");
+    setFieldError($("kv-2fa-proof"), $("kv-2fa-proof-error"), "Enter your verification code.");
     $("kv-2fa-proof").focus();
     return;
   }
   const button = $("kv-2fa-verify");
-  button.disabled = true;
+  setBusy(button, true, "Verifying…");
   try {
     await apiPost("/api/v1/auth/2fa/verify", {
       sessionId: pendingSessionId,
@@ -498,14 +559,13 @@ async function handleTwoFactorSubmit(event) {
     });
     pendingSessionId = null;
     setHidden($("twofactor-panel"), true);
-    setHidden($("auth-tabs"), false);
-    setHidden($("kv-auth-form"), false);
+    setHidden($("auth-view"), false);
     await ensurePersonalVault();
     await enterVault();
   } catch (err) {
     showBanner(banner, errorMessage(err, "Verification failed."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -602,17 +662,32 @@ async function handleUnlockSubmit(event) {
   const banner = $("unlock-banner");
   clearBanner(banner);
   if (!wasm) {
-    showBanner(banner, "The vault runtime is still loading.", "error");
+    showBanner(banner, "The vault runtime failed to load. Reload the page to try again.", "error");
     return;
   }
+  const form = $("kv-unlock-form");
+  clearFieldErrors(form);
   const password = $("kv-unlock-password").value;
   const secretKey = $("kv-unlock-secret-key").value.trim();
-  if (!password || !HEX64_RE.test(secretKey)) {
-    showBanner(banner, "Enter your master password and 64-character Secret Key.", "error");
+  let valid = true;
+  if (!password) {
+    setFieldError($("kv-unlock-password"), $("kv-unlock-password-error"), "Enter your master password.");
+    valid = false;
+  }
+  if (!HEX64_RE.test(secretKey)) {
+    setFieldError(
+      $("kv-unlock-secret-key"),
+      $("kv-unlock-secret-key-error"),
+      "Enter your 64-character Secret Key."
+    );
+    valid = false;
+  }
+  if (!valid) {
+    form.querySelector("[aria-invalid='true']")?.focus();
     return;
   }
   const button = $("kv-unlock-submit");
-  button.disabled = true;
+  setBusy(button, true, "Unlocking…");
   try {
     const saltResp = await apiPost("/api/v1/auth/kdf-salt", { email: sessionEmail });
     const saltHex = b64ToHex(saltResp.accountSalt);
@@ -632,7 +707,7 @@ async function handleUnlockSubmit(event) {
   } catch (err) {
     showBanner(banner, errorMessage(err, "Unlock failed. Check your password and Secret Key."), "error");
   } finally {
-    button.disabled = false;
+    setBusy(button, false);
   }
 }
 
@@ -985,15 +1060,32 @@ function currentSelectedItem() {
 }
 
 function bindAuthEvents() {
-  $("tab-login").addEventListener("click", () => {
-    clearBanner($("auth-banner"));
-    clearFieldErrors($("kv-auth-form"));
-    setAuthMode("login");
-  });
-  $("tab-register").addEventListener("click", () => {
-    clearBanner($("auth-banner"));
-    clearFieldErrors($("kv-auth-form"));
-    setAuthMode("register");
+  $("tab-login").addEventListener("click", () => setAuthMode("login"));
+  $("tab-register").addEventListener("click", () => setAuthMode("register"));
+  $("auth-tabs").addEventListener("keydown", (event) => {
+    const modes = ["login", "register"];
+    const current = modes.indexOf(activeMode === "register" ? "register" : "login");
+    let next = null;
+    switch (event.key) {
+      case "ArrowRight":
+        next = (current + 1) % modes.length;
+        break;
+      case "ArrowLeft":
+        next = (current - 1 + modes.length) % modes.length;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = modes.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const mode = modes[next];
+    setAuthMode(mode);
+    $(mode === "register" ? "tab-register" : "tab-login").focus();
   });
   $("kv-auth-form").addEventListener("submit", handleAuthSubmit);
   $("kv-resend-verification").addEventListener("click", handleResendVerification);
@@ -1038,23 +1130,20 @@ function bindAuthEvents() {
   $("onboarding-continue").addEventListener("click", () => {
     if (!$("onboarding-confirm").checked) return;
     const email = onboardingEmail;
-    const secret = onboardingSecret;
+    onboardingSecret = "";
+    $("onboarding-secret").textContent = "";
+    $("onboarding-email").textContent = "";
     setHidden($("onboarding-panel"), true);
-    setHidden($("auth-tabs"), false);
-    setHidden($("kv-auth-form"), false);
+    setHidden($("auth-view"), false);
     needsFreshRegistration = true;
     registrationCompleted = true;
     setAuthMode("login");
     $("kv-email").value = email;
-    $("kv-secret-key").value = secret;
-    $("kv-password").value = "";
-    $("kv-secret-key").type = "password";
-    $("kv-reveal-secret").textContent = "Show";
-    onboardingSecret = "";
-    $("onboarding-secret").textContent = "";
+    $("kv-secret-key").value = "";
+    $("kv-secret-key").focus();
     showBanner(
       $("auth-banner"),
-      "Account created. Check your email to verify your address before signing in. Keep your Secret Key safe.",
+      "Account created. Check your email to verify your address, then sign in with your saved Secret Key.",
       "ok"
     );
   });
@@ -1124,15 +1213,14 @@ async function initVaultPage() {
   inviteOnly = pageEl?.dataset.inviteOnly === "true";
   publicOrigin = pageEl?.dataset.publicOrigin || window.location.origin;
   setAuthMode("login");
+  bindAuthEvents();
+  bindWorkspaceEvents();
   await handleEmailVerification();
   try {
     await initWasm();
   } catch {
-    showBanner($("auth-banner"), "The vault runtime failed to load. Reload to try again.", "error");
-    return;
+    showBanner($("auth-banner"), "The vault runtime failed to load. Reload the page to try again.", "error");
   }
-  bindAuthEvents();
-  bindWorkspaceEvents();
   let session = null;
   try {
     session = await getSessionInfo();

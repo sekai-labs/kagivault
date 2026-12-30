@@ -545,4 +545,76 @@
   .kv-swatch-soft {
     background-color: rgb(var(--kv-accent-soft));
   }
+
+  .kv-auth {
+    @apply flex min-h-screen flex-col bg-canvas text-ink;
+  }
+
+  .kv-auth-header {
+    @apply flex h-16 items-center justify-between gap-3 px-4 sm:px-6;
+  }
+
+  .kv-auth-brand {
+    @apply flex min-w-0 items-center gap-2.5 text-ink;
+  }
+
+  .kv-auth-brand-mark {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent-ink;
+  }
+
+  .kv-auth-brand-name {
+    @apply text-sm font-semibold tracking-tight text-ink;
+  }
+
+  .kv-auth-main {
+    @apply mx-auto flex w-full max-w-[27.5rem] flex-1 flex-col justify-center px-4 pb-12 pt-2;
+  }
+
+  .kv-auth-card {
+    @apply w-full rounded-xl border border-line bg-surface p-6 shadow-sm sm:p-8;
+  }
+
+  .kv-auth-eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-wider text-accent;
+  }
+
+  .kv-auth-title {
+    @apply mt-1 text-2xl font-semibold tracking-tightest text-ink;
+  }
+
+  .kv-auth-desc {
+    @apply mt-1.5 text-sm leading-relaxed text-ink-muted;
+  }
+
+  .kv-auth-tabs {
+    @apply mb-6 grid grid-cols-2 gap-1 rounded-lg border border-line bg-sunken p-1;
+  }
+
+  .kv-auth-tab {
+    @apply inline-flex min-h-9 items-center justify-center rounded-md px-3 py-1.5 text-sm font-semibold text-ink-muted transition-colors hover:text-ink;
+  }
+
+  .kv-auth-tab[aria-selected="true"] {
+    @apply bg-surface text-ink shadow-sm;
+  }
+
+  .kv-auth-field-row {
+    @apply flex items-start gap-2;
+  }
+
+  .kv-auth-field-row .kv-input {
+    @apply min-w-0 flex-1;
+  }
+
+  .kv-auth-actions {
+    @apply flex flex-wrap gap-2;
+  }
+
+  .kv-auth-note {
+    @apply mt-4 flex items-start gap-2 text-xs leading-relaxed text-ink-muted;
+  }
+
+  .kv-kit {
+    @apply mt-4 rounded-lg border border-line bg-sunken p-4;
+  }
 }
