@@ -1,0 +1,24 @@
+# Maintainer: sekai-labs <https://codeberg.org/sekai-labs/kagivault>
+pkgname=kagivault-cli
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Kagivault zero-knowledge secrets CLI and certificate agent"
+arch=('x86_64' 'aarch64')
+url="https://codeberg.org/sekai-labs/kagivault"
+license=('AGPL-3.0-only')
+makedepends=('rust' 'cargo')
+source=("$pkgname-$pkgver.tar.gz::https://codeberg.org/sekai-labs/kagivault/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "kagivault"
+  export CARGO_TARGET_DIR=target
+  cargo build --release --locked -p kagivault-cli -p kagivault-agent
+}
+
+package() {
+  cd "kagivault"
+  install -Dm755 "target/release/kagivault-cli" "$pkgdir/usr/bin/kagivault-cli"
+  install -Dm755 "target/release/kagivault-agent" "$pkgdir/usr/bin/kagivault-agent"
+  install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

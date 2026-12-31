@@ -85,6 +85,25 @@ Open `https://<KAGIVAULT_DOMAIN>/app/vault`, switch to **Create account**, and r
 
 ---
 
+## Install CLI & Agent
+
+### Linux (Debian / Ubuntu / Arch / Generic) & macOS
+
+```sh
+curl -fsSL https://codeberg.org/sekai-labs/kagivault/raw/branch/main/scripts/install.sh | sh
+```
+
+- **Debian / Ubuntu (`.deb`):** Download `kagivault-cli_<version>_amd64.deb` (or `arm64`) from Releases and run `sudo dpkg -i kagivault-cli_*.deb`.
+- **Arch Linux:** Build and install with [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (`makepkg -si`).
+
+### Windows (PowerShell)
+
+```powershell
+irm https://codeberg.org/sekai-labs/kagivault/raw/branch/main/scripts/install.ps1 | iex
+```
+
+---
+
 ## Common CLI & Agent Commands
 
 ```bash

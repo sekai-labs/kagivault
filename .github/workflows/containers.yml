@@ -14,6 +14,9 @@ on:
       - "Cargo.lock"
       - "crates/**"
       - "scripts/build-extension.sh"
+      - "scripts/install.sh"
+      - "scripts/install.ps1"
+      - "packaging/**"
       - ".github/workflows/containers.yml"
   workflow_dispatch:
 
@@ -87,29 +90,80 @@ jobs:
           retention-days: 14
 
   build-cli:
-    name: Build CLI & Agent (linux-x86_64)
-    runs-on: ubuntu-latest
+    name: Build CLI & Agent (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            deb_arch: amd64
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            deb_arch: arm64
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            deb_arch: ""
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            deb_arch: ""
+
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: cli-${{ matrix.target }}
 
       - name: Build release binaries
-        run: cargo build --release --locked -p kagivault-cli -p kagivault-agent
+        run: cargo build --release --locked --target ${{ matrix.target }} -p kagivault-cli -p kagivault-agent
 
-      - name: Package CLI & Agent binaries
+      - name: Package Unix tarball & Debian .deb
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          mkdir -p dist-cli
-          cp target/release/kagivault-cli target/release/kagivault-agent dist-cli/
-          tar -czf /tmp/kagivault-cli-linux-x86_64.tar.gz -C dist-cli kagivault-cli kagivault-agent
+          mkdir -p dist-cli out
+          cp "target/${{ matrix.target }}/release/kagivault-cli" "target/${{ matrix.target }}/release/kagivault-agent" dist-cli/
+          tar -czf "out/kagivault-cli-${{ matrix.target }}.tar.gz" -C dist-cli kagivault-cli kagivault-agent
 
-      - name: Upload CLI artifact
+          if [ -n "${{ matrix.deb_arch }}" ]; then
+            ver="${GITHUB_REF_NAME#v}"
+            [[ "$ver" =~ ^[0-9] ]] || ver="0.2.0"
+            pkg="deb-root"
+            mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin"
+            install -m 0755 dist-cli/kagivault-cli "$pkg/usr/bin/kagivault-cli"
+            install -m 0755 dist-cli/kagivault-agent "$pkg/usr/bin/kagivault-agent"
+            cat > "$pkg/DEBIAN/control" <<EOF
+          Package: kagivault-cli
+          Version: ${ver}
+          Section: utils
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: sekai-labs <https://codeberg.org/sekai-labs/kagivault>
+          Description: Kagivault zero-knowledge secrets CLI and certificate agent
+          EOF
+            dpkg-deb --build "$pkg" "out/kagivault-cli_${ver}_${{ matrix.deb_arch }}.deb"
+          fi
+
+      - name: Package Windows zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist-cli, out -Force | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/kagivault-cli.exe" dist-cli/
+          Copy-Item "target/${{ matrix.target }}/release/kagivault-agent.exe" dist-cli/
+          Compress-Archive -Path dist-cli/* -DestinationPath "out/kagivault-cli-${{ matrix.target }}.zip"
+
+      - name: Upload CLI & package artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: kagivault-cli-linux-x86_64
-          path: /tmp/kagivault-cli-linux-x86_64.tar.gz
+          name: cli-${{ matrix.target }}
+          path: out/*
           retention-days: 14
 
   build-extension:
@@ -145,38 +199,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download kagivault container artifact
+      - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          name: kagivault-container
-          path: dist-release
+          path: dist-all
 
-      - name: Download kagivault-ca container artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: kagivault-ca-container
-          path: dist-release
-
-      - name: Download CLI & Agent artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: kagivault-cli-linux-x86_64
-          path: dist-release
-
-      - name: Download browser extension artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: kagivault-browser-extensions
-          path: dist-release
+      - name: Collect release files & generate sha256sums
+        run: |
+          mkdir -p dist-release
+          find dist-all -type f -exec mv -t dist-release {} +
+          cp scripts/install.sh scripts/install.ps1 packaging/arch/PKGBUILD dist-release/
+          (cd dist-release && sha256sum * > sha256sums.txt)
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: |
-            dist-release/kagivault.tar
-            dist-release/kagivault-ca.tar
-            dist-release/kagivault-cli-linux-x86_64.tar.gz
-            dist-release/kagivault-extension-chromium.zip
-            dist-release/kagivault-extension-firefox.zip
-            dist-release/kagivault-extension-safari.zip
+          files: dist-release/*
