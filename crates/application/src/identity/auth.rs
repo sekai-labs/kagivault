@@ -3,17 +3,19 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use kagivault_domain::{
-    Account, AccountId, AccountStatus, CredentialId, CredentialRecord, Device, DisplayName,
-    DomainEvent, Email, Invitation, InvitationId, OpaqueRecord, RecoveryEnrollment, RecoveryId,
-    Seconds, Session, SessionId, SessionPolicy, SessionState, Timestamp, TwoFactorEnrollment,
+    Account, AccountId, AccountPublicKeys, AccountStatus, CredentialId, CredentialRecord, Device,
+    DisplayName, DomainEvent, Email, Invitation, InvitationId, OpaqueRecord, RecoveryEnrollment,
+    RecoveryId, Seconds, Session, SessionId, SessionPolicy, SessionState, Timestamp,
+    TwoFactorEnrollment,
 };
 
 use crate::error::ApplicationError;
 use crate::identity::mint_token_256;
 use crate::identity::sessions::require_active_account;
 use crate::ports::{
-    Clock, Entropy, FactorCipherPort, IdGenerator, IdentityUnitOfWorkFactory, MailerPort,
-    OpaqueLoginStart, OpaqueServerPort, RateLimiterPort, TokenHasher,
+    Clock, Entropy, FactorCipherPort, IdGenerator, IdentityUnitOfWorkFactory,
+    KeyBundleVerifierPort, MailerPort, OpaqueLoginStart, OpaqueServerPort, RateLimiterPort,
+    TokenHasher,
 };
 
 /// Lifetime of an email-verification token.
@@ -223,6 +225,89 @@ pub async fn register_finish_with_salt(
         .await?;
     }
 
+    let cred = CredentialRecord::create(
+        CredentialId::from_uuid(ids.next_uuid()),
+        account_id,
+        password_file,
+        now,
+    )
+    .with_kdf_salt(kdf_salt.unwrap_or([0u8; 16]));
+    uow.put_credential(&cred).await?;
+    uow.record_event(&DomainEvent::AccountRegistered { account_id, now })
+        .await?;
+    uow.commit().await?;
+    Ok(account_id)
+}
+
+/// Completes OPAQUE registration, verifies and stores the self-signed public
+/// key bundle, and persists the client's Argon2id salt.
+#[allow(clippy::too_many_arguments)]
+pub async fn register_finish_with_key_bundle(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    clock: &dyn Clock,
+    ids: &dyn IdGenerator,
+    hasher: &dyn TokenHasher,
+    opaque: &dyn OpaqueServerPort,
+    key_verifier: &dyn KeyBundleVerifierPort,
+    account_id: AccountId,
+    email: Email,
+    display_name: DisplayName,
+    invite_only: bool,
+    invite_token: Option<&[u8]>,
+    opaque_upload: &[u8],
+    kdf_salt: Option<[u8; 16]>,
+    agreement_public_key: [u8; 32],
+    signing_public_key: [u8; 32],
+    bundle_signature: [u8; 64],
+) -> Result<AccountId, ApplicationError> {
+    key_verifier
+        .verify_key_bundle(
+            &agreement_public_key,
+            &signing_public_key,
+            &bundle_signature,
+        )
+        .map_err(|_| ApplicationError::Crypto)?;
+
+    let password_file_bytes = opaque
+        .registration_finish(opaque_upload)
+        .map_err(|_| ApplicationError::Crypto)?;
+    let password_file = OpaqueRecord::new(password_file_bytes)?;
+    let now = clock.now();
+
+    let mut uow = factory.begin().await?;
+    if uow.find_account_by_email(email.as_str()).await?.is_some() {
+        return Err(ApplicationError::Conflict);
+    }
+    let account = Account::register(account_id, email.clone(), display_name, now);
+    uow.put_account(&account).await?;
+    uow.put_account_keys(&AccountPublicKeys {
+        account_id,
+        agreement_public_key,
+        signing_public_key,
+        bundle_signature,
+        created_at: now,
+    })
+    .await?;
+    if invite_only {
+        let token = invite_token.ok_or(ApplicationError::Forbidden)?;
+        let decoded = decode_invitation_token(token)?;
+        let digest = hasher.sha256(&decoded);
+        let mut invitation = uow
+            .find_invitation_by_digest(digest)
+            .await?
+            .ok_or(ApplicationError::Forbidden)?;
+        if invitation.email() != &email {
+            return Err(ApplicationError::Forbidden);
+        }
+        invitation.accept(account_id, now)?;
+        uow.put_invitation(&invitation).await?;
+        uow.record_event(&DomainEvent::InvitationConsumed {
+            invitation_id: invitation.id(),
+            account_id,
+            now,
+        })
+        .await?;
+    }
     let cred = CredentialRecord::create(
         CredentialId::from_uuid(ids.next_uuid()),
         account_id,

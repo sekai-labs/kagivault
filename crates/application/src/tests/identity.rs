@@ -316,7 +316,7 @@ use crate::ports::{
     OpaqueLoginStart, OpaqueServerPort, RateLimiterPort, TokenHasher,
 };
 use async_trait::async_trait;
-use kagivault_domain::{OrganizationId, SecretDigest, TokenScope, TwoFactorMethod};
+use kagivault_domain::{SecretDigest, TokenScope, TwoFactorMethod};
 use std::sync::atomic::AtomicU8;
 
 pub(super) struct FakeEntropy(AtomicU8);
@@ -730,25 +730,43 @@ fn recovery_invalidates_old_credential_and_revokes_sessions() {
 fn machine_identity_token_issue_and_revoke() {
     pollster::block_on(async {
         let store = MemoryIdentityStore::new();
+        let org_store = crate::testing::MemoryOrgStore::new();
         let clock = FixedClock(Timestamp::from_secs(500));
         let ids = SeqIds::new();
         let entropy = FakeEntropy::new();
         let hasher = FakeHasher;
-
-        let machine_id = create_machine_identity(
-            &store,
+        let owner = account_id();
+        let org_id = crate::organization::create_organization(
+            &org_store,
+            &clock,
             &ids,
-            OrganizationId::from_uuid(Uuid::from_u128(1)),
-            DisplayName::parse("ci-runner").unwrap(),
-            vec![TokenScope::ReadSecrets],
+            owner,
+            DisplayName::parse("Acme").unwrap(),
         )
         .await
         .unwrap();
-        let raw = issue_machine_token(
+
+        let machine_id = create_machine_identity(
             &store,
+            &org_store,
+            &clock,
+            &ids,
+            owner,
+            org_id,
+            DisplayName::parse("ci-runner").unwrap(),
+            vec![TokenScope::ReadSecrets],
+            [1; 32],
+            [2; 32],
+        )
+        .await
+        .unwrap();
+        let (raw, _expiry) = issue_machine_token(
+            &store,
+            &org_store,
             &clock,
             &entropy,
             &hasher,
+            owner,
             machine_id,
             Seconds::from_secs(600),
         )
@@ -764,15 +782,17 @@ fn machine_identity_token_issue_and_revoke() {
         assert_eq!(found.id(), machine_id);
         drop(uow);
 
-        revoke_machine_identity(&store, &clock, machine_id)
+        revoke_machine_identity(&store, &org_store, &clock, owner, machine_id)
             .await
             .unwrap();
         assert!(
             issue_machine_token(
                 &store,
+                &org_store,
                 &clock,
                 &entropy,
                 &hasher,
+                owner,
                 machine_id,
                 Seconds::from_secs(600),
             )

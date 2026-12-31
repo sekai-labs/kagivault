@@ -14,7 +14,7 @@ use crate::ports::{
     OrganizationUnitOfWork, OrganizationUnitOfWorkFactory, TokenHasher,
 };
 
-async fn authorize_org(
+pub(crate) async fn authorize_org(
     uow: &mut dyn OrganizationUnitOfWork,
     principal: AccountId,
     org_id: OrganizationId,
@@ -35,6 +35,18 @@ async fn authorize_org(
         return Err(ApplicationError::Forbidden);
     }
     Ok(membership)
+}
+
+/// Opens a short-lived Organization transaction and checks that `principal`
+/// is an active member permitted to perform `action`.
+pub async fn require_org_action(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    action: OrgAction,
+) -> Result<Membership, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, action).await
 }
 
 /// Creates an organization with `principal` as its initial `Owner`.

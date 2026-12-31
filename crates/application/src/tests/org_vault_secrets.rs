@@ -385,13 +385,23 @@ fn vault_grants_rekey_attachments_and_travel_mode_flow() {
 fn secrets_versions_rollback_machine_grant_and_rotation() {
     pollster::block_on(async {
         let id_store = MemoryIdentityStore::new();
+        let org_store = MemoryOrgStore::new();
         let sec_store = MemorySecretsStore::new();
         let clock = FixedClock(Timestamp::from_secs(4_000));
         let ids = SeqIds::new();
         let entropy = FakeEntropy::new();
         let hasher = FakeHasher;
+        let owner = account_id();
 
-        let org_id = OrganizationId::from_uuid(Uuid::from_u128(10));
+        let org_id = create_organization(
+            &org_store,
+            &clock,
+            &ids,
+            owner,
+            DisplayName::parse("Acme").unwrap(),
+        )
+        .await
+        .unwrap();
         let proj_id = create_project(
             &sec_store,
             &clock,
@@ -446,18 +456,25 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
 
         let machine_id = create_machine_identity(
             &id_store,
+            &org_store,
+            &clock,
             &ids,
+            owner,
             org_id,
             DisplayName::parse("ci").unwrap(),
             vec![TokenScope::ReadSecrets],
+            [1; 32],
+            [2; 32],
         )
         .await
         .unwrap();
         issue_machine_token(
             &id_store,
+            &org_store,
             &clock,
             &entropy,
             &hasher,
+            owner,
             machine_id,
             Seconds::from_secs(3600),
         )

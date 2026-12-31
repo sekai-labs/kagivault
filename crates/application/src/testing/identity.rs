@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 use kagivault_domain::{
-    Account, AccountId, CredentialRecord, Device, DeviceId, DomainEvent, EmergencyAccessGrant,
-    EmergencyAccessId, Invitation, InvitationId, MachineIdentity, MachineIdentityId,
-    RecoveryEnrollment, SecretDigest, Session, SessionId, TwoFactorEnrollment, TwoFactorMethod,
+    Account, AccountId, AccountPublicKeys, CredentialRecord, Device, DeviceId, DomainEvent,
+    EmergencyAccessGrant, EmergencyAccessId, Invitation, InvitationId, MachineIdentity,
+    MachineIdentityId, OrganizationId, RecoveryEnrollment, SecretDigest, Session, SessionId,
+    TwoFactorEnrollment, TwoFactorMethod,
 };
 
 use crate::StoreError;
@@ -24,6 +25,7 @@ struct State {
     invitations: BTreeMap<InvitationId, Invitation>,
     emergency_access: BTreeMap<EmergencyAccessId, EmergencyAccessGrant>,
     machine_identities: BTreeMap<MachineIdentityId, MachineIdentity>,
+    account_keys: BTreeMap<AccountId, AccountPublicKeys>,
     events: Vec<DomainEvent>,
 }
 
@@ -276,6 +278,31 @@ impl IdentityUnitOfWork for MemoryUnitOfWork {
         self.state
             .machine_identities
             .insert(machine.id(), machine.clone());
+        Ok(())
+    }
+
+    async fn list_machine_identities(
+        &mut self,
+        organization_id: OrganizationId,
+    ) -> Result<Vec<MachineIdentity>, StoreError> {
+        Ok(self
+            .state
+            .machine_identities
+            .values()
+            .filter(|m| m.organization_id() == organization_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn get_account_keys(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Option<AccountPublicKeys>, StoreError> {
+        Ok(self.state.account_keys.get(&account_id).copied())
+    }
+
+    async fn put_account_keys(&mut self, keys: &AccountPublicKeys) -> Result<(), StoreError> {
+        self.state.account_keys.insert(keys.account_id, *keys);
         Ok(())
     }
 

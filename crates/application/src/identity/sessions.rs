@@ -3,16 +3,17 @@
 use kagivault_domain::{
     AccountId, AccountStatus, Device, DeviceId, DeviceKind, DeviceName, DisplayName, DomainEvent,
     EmergencyAccessGrant, EmergencyAccessId, MachineIdentity, MachineIdentityId, OpaqueRecord,
-    OrganizationId, Seconds, Session, SessionId, SessionPolicy, SessionState, TokenScope,
-    TwoFactorEnrollment, TwoFactorId, TwoFactorMethod, TwoFactorPolicy,
+    OrgAction, OrganizationId, Seconds, Session, SessionId, SessionPolicy, SessionState,
+    TokenScope, TwoFactorEnrollment, TwoFactorId, TwoFactorMethod, TwoFactorPolicy,
 };
 
 use crate::error::ApplicationError;
 use crate::identity::IssuedSession;
 use crate::identity::totp;
+use crate::organization::require_org_action;
 use crate::ports::{
     Clock, Entropy, FactorCipherPort, IdGenerator, IdentityUnitOfWork, IdentityUnitOfWorkFactory,
-    TokenHasher,
+    MailerPort, OrganizationUnitOfWorkFactory, TokenHasher,
 };
 
 const MACHINE_TOKEN_LEN: usize = 32;
@@ -497,7 +498,144 @@ fn verify_recovery_material(
     Ok((record, digest, factor.key_version()))
 }
 
-/// Confirms a pending TOTP enrollment after verifying a live code.
+/// Generates a six-digit one-time code using OS entropy.
+fn generate_numeric_code(entropy: &dyn Entropy) -> Result<String, ApplicationError> {
+    let mut raw = [0u8; 4];
+    entropy
+        .fill(&mut raw)
+        .map_err(|_| ApplicationError::Crypto)?;
+    let value = u32::from_le_bytes(raw) % 1_000_000;
+    Ok(format!("{value:06}"))
+}
+
+fn constant_time_eq_str(left: &str, right: &str) -> bool {
+    let a = left.as_bytes();
+    let b = right.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn verify_email_material(
+    cipher: &dyn FactorCipherPort,
+    factor: &TwoFactorEnrollment,
+    proof: &str,
+) -> Result<(), ApplicationError> {
+    let encrypted = factor
+        .encrypted_material()
+        .ok_or(ApplicationError::Crypto)?
+        .as_bytes();
+    let plaintext = cipher
+        .decrypt_factor(factor.key_version(), encrypted)
+        .map_err(|_| ApplicationError::Crypto)?;
+    let stored = core::str::from_utf8(&plaintext).map_err(|_| ApplicationError::Crypto)?;
+    if stored.len() != 6
+        || !stored.bytes().all(|b| b.is_ascii_digit())
+        || !constant_time_eq_str(stored, proof.trim())
+    {
+        return Err(ApplicationError::Unauthorized);
+    }
+    Ok(())
+}
+
+/// Enrolls an email one-time-code factor and sends the first code.
+#[allow(clippy::too_many_arguments)]
+pub async fn enroll_email_factor(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    clock: &dyn Clock,
+    ids: &dyn IdGenerator,
+    hasher: &dyn TokenHasher,
+    cipher: &dyn FactorCipherPort,
+    entropy: &dyn Entropy,
+    mailer: &dyn MailerPort,
+    principal: AccountId,
+    key_version: u32,
+) -> Result<TwoFactorId, ApplicationError> {
+    let now = clock.now();
+    let code = generate_numeric_code(entropy)?;
+    let id = TwoFactorId::from_uuid(ids.next_uuid());
+    let email = {
+        let mut uow = factory.begin().await?;
+        require_active_account(&mut *uow, principal).await?;
+        let account = uow
+            .get_account(principal)
+            .await?
+            .ok_or(ApplicationError::NotFound)?;
+        for mut existing in uow.list_two_factors(principal).await? {
+            if existing.method() == TwoFactorMethod::Email && existing.removed_at().is_none() {
+                existing.remove(
+                    now,
+                    TwoFactorPolicy {
+                        require_two_factor: false,
+                        remaining_confirmed_factors: 0,
+                    },
+                )?;
+                uow.put_two_factor(&existing).await?;
+            }
+        }
+        let (record, digest) = encrypt_material(cipher, hasher, key_version, code.as_bytes())?;
+        let enrollment = TwoFactorEnrollment::enroll_with_material(
+            id,
+            principal,
+            TwoFactorMethod::Email,
+            record,
+            digest,
+            key_version,
+        );
+        uow.put_two_factor(&enrollment).await?;
+        uow.commit().await?;
+        account.email().as_str().to_owned()
+    };
+    let _ = mailer
+        .send_security_notice(&email, &format!("two-factor enrollment code: {code}"))
+        .await;
+    Ok(id)
+}
+
+/// Sends a fresh one-time code for an active email second factor.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_email_factor_code(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    clock: &dyn Clock,
+    hasher: &dyn TokenHasher,
+    cipher: &dyn FactorCipherPort,
+    entropy: &dyn Entropy,
+    mailer: &dyn MailerPort,
+    principal: AccountId,
+) -> Result<(), ApplicationError> {
+    let code = generate_numeric_code(entropy)?;
+    let email = {
+        let mut uow = factory.begin().await?;
+        require_active_account(&mut *uow, principal).await?;
+        let account = uow
+            .get_account(principal)
+            .await?
+            .ok_or(ApplicationError::NotFound)?;
+        let factors = uow.list_two_factors(principal).await?;
+        let mut factor = factors
+            .into_iter()
+            .find(|f| f.method() == TwoFactorMethod::Email && f.is_active())
+            .ok_or(ApplicationError::NotFound)?;
+        let (record, digest) =
+            encrypt_material(cipher, hasher, factor.key_version(), code.as_bytes())?;
+        factor.replace_material(record, digest, factor.key_version());
+        uow.put_two_factor(&factor).await?;
+        uow.commit().await?;
+        account.email().as_str().to_owned()
+    };
+    let _ = clock;
+    let _ = mailer
+        .send_security_notice(&email, &format!("two-factor login code: {code}"))
+        .await;
+    Ok(())
+}
+
+/// Confirms a pending TOTP or email enrollment after verifying a live code.
 pub async fn verify_enrollment(
     factory: &dyn IdentityUnitOfWorkFactory,
     clock: &dyn Clock,
@@ -507,7 +645,7 @@ pub async fn verify_enrollment(
     method: TwoFactorMethod,
     proof: &str,
 ) -> Result<(), ApplicationError> {
-    if method != TwoFactorMethod::Totp {
+    if !matches!(method, TwoFactorMethod::Totp | TwoFactorMethod::Email) {
         return Err(ApplicationError::Forbidden);
     }
     let now = clock.now();
@@ -518,8 +656,15 @@ pub async fn verify_enrollment(
         .into_iter()
         .find(|f| f.method() == method && f.removed_at().is_none() && !f.is_confirmed())
         .ok_or(ApplicationError::NotFound)?;
-    let (record, digest, key_version) = verify_totp_material(cipher, hasher, &factor, proof, now)?;
-    factor.replace_material(record, digest, key_version);
+    match method {
+        TwoFactorMethod::Totp => {
+            let (record, digest, key_version) =
+                verify_totp_material(cipher, hasher, &factor, proof, now)?;
+            factor.replace_material(record, digest, key_version);
+        }
+        TwoFactorMethod::Email => verify_email_material(cipher, &factor, proof)?,
+        TwoFactorMethod::WebAuthn | TwoFactorMethod::RecoveryCode => unreachable!(),
+    }
     factor.confirm(now)?;
     uow.put_two_factor(&factor).await?;
     uow.record_event(&DomainEvent::TwoFactorEnrolled {
@@ -533,6 +678,7 @@ pub async fn verify_enrollment(
 }
 
 /// Verifies a second factor for a pending login session and activates it.
+#[allow(clippy::too_many_arguments)]
 pub async fn verify_second_factor(
     factory: &dyn IdentityUnitOfWorkFactory,
     clock: &dyn Clock,
@@ -564,7 +710,12 @@ pub async fn verify_second_factor(
     let (record, digest, key_version) = match method {
         TwoFactorMethod::Totp => verify_totp_material(cipher, hasher, &factor, proof, now)?,
         TwoFactorMethod::RecoveryCode => verify_recovery_material(cipher, hasher, &factor, proof)?,
-        TwoFactorMethod::Email | TwoFactorMethod::WebAuthn => {
+        TwoFactorMethod::Email => {
+            verify_email_material(cipher, &factor, proof)?;
+            let (record, digest) = encrypt_material(cipher, hasher, factor.key_version(), b"")?;
+            (record, digest, factor.key_version())
+        }
+        TwoFactorMethod::WebAuthn => {
             return Err(ApplicationError::Forbidden);
         }
     };
@@ -651,32 +802,80 @@ pub async fn invite_emergency_access(
     Ok(id)
 }
 
-/// Creates a machine identity for an organization.
+/// Creates a machine identity with its public keys for an organization.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_machine_identity(
     factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    clock: &dyn Clock,
     ids: &dyn IdGenerator,
+    principal: AccountId,
     organization_id: OrganizationId,
     name: DisplayName,
     scopes: Vec<TokenScope>,
+    agreement_public_key: [u8; 32],
+    signing_public_key: [u8; 32],
 ) -> Result<MachineIdentityId, ApplicationError> {
+    require_org_action(
+        org_factory,
+        principal,
+        organization_id,
+        OrgAction::ManageSecrets,
+    )
+    .await?;
+    let now = clock.now();
     let id = MachineIdentityId::from_uuid(ids.next_uuid());
     let mut machine = MachineIdentity::register(id, organization_id, name);
     machine.set_scopes(scopes)?;
+    machine.set_public_keys(agreement_public_key, signing_public_key)?;
     let mut uow = factory.begin().await?;
     uow.put_machine_identity(&machine).await?;
+    uow.record_event(&DomainEvent::OperatorAction {
+        action: "create_machine_identity",
+        target_account_id: None,
+        now,
+    })
+    .await?;
     uow.commit().await?;
     Ok(id)
 }
 
+/// Lists machine identities for an organization.
+pub async fn list_machine_identities(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    organization_id: OrganizationId,
+) -> Result<Vec<MachineIdentity>, ApplicationError> {
+    require_org_action(
+        org_factory,
+        principal,
+        organization_id,
+        OrgAction::ViewOrganization,
+    )
+    .await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_machine_identities(organization_id).await?)
+}
+
+/// Maximum machine-identity token lifetime (90 days).
+pub const MAX_MACHINE_TOKEN_TTL_SECS: u64 = 90 * 86_400;
+
 /// Issues or rotates a machine-identity token, storing only its SHA-256 digest.
+#[allow(clippy::too_many_arguments)]
 pub async fn issue_machine_token(
     factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     clock: &dyn Clock,
     entropy: &dyn Entropy,
     hasher: &dyn TokenHasher,
+    principal: AccountId,
     machine_id: MachineIdentityId,
     ttl: Seconds,
-) -> Result<[u8; MACHINE_TOKEN_LEN], ApplicationError> {
+) -> Result<([u8; MACHINE_TOKEN_LEN], kagivault_domain::Timestamp), ApplicationError> {
+    if ttl.as_secs() == 0 || ttl.as_secs() > MAX_MACHINE_TOKEN_TTL_SECS {
+        return Err(ApplicationError::Forbidden);
+    }
     let now = clock.now();
     let expires_at = now
         .checked_add(ttl)
@@ -688,16 +887,53 @@ pub async fn issue_machine_token(
         .get_machine_identity(machine_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        machine.organization_id(),
+        OrgAction::ManageSecrets,
+    )
+    .await?;
     machine.issue_token(digest, expires_at)?;
     uow.put_machine_identity(&machine).await?;
     uow.commit().await?;
-    Ok(raw_token)
+    Ok((raw_token, expires_at))
+}
+
+/// Revokes only the current token, keeping the identity record.
+#[allow(clippy::too_many_arguments)]
+pub async fn revoke_machine_token(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    clock: &dyn Clock,
+    principal: AccountId,
+    machine_id: MachineIdentityId,
+) -> Result<(), ApplicationError> {
+    let _ = clock;
+    let mut uow = factory.begin().await?;
+    let mut machine = uow
+        .get_machine_identity(machine_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        machine.organization_id(),
+        OrgAction::ManageSecrets,
+    )
+    .await?;
+    machine.revoke_token();
+    uow.put_machine_identity(&machine).await?;
+    uow.commit().await?;
+    Ok(())
 }
 
 /// Revokes a machine identity and its token.
 pub async fn revoke_machine_identity(
     factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     clock: &dyn Clock,
+    principal: AccountId,
     machine_id: MachineIdentityId,
 ) -> Result<(), ApplicationError> {
     let mut uow = factory.begin().await?;
@@ -705,6 +941,13 @@ pub async fn revoke_machine_identity(
         .get_machine_identity(machine_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        machine.organization_id(),
+        OrgAction::ManageSecrets,
+    )
+    .await?;
     machine.revoke(clock.now());
     uow.put_machine_identity(&machine).await?;
     uow.commit().await?;

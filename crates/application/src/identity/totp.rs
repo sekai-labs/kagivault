@@ -71,7 +71,7 @@ pub fn verify_totp(secret: &[u8], code: &str, unix_secs: i64, last_step: u64) ->
     if code.len() != DIGITS as usize || !code.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let current = i64::try_from(unix_secs.div_euclid(STEP_SECONDS)).ok()?;
+    let current = unix_secs.div_euclid(STEP_SECONDS);
     for delta in [-1i64, 0, 1] {
         let step = current + delta;
         if step < 0 {
