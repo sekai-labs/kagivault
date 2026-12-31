@@ -76,6 +76,10 @@ impl MySqlStore {
             .execute(&mut *tx)
             .await
             .map_err(map_error)?;
+        sqlx::query("DELETE FROM account_keys")
+            .execute(&mut *tx)
+            .await
+            .map_err(map_error)?;
         sqlx::query!("DELETE FROM machine_identities")
             .execute(&mut *tx)
             .await

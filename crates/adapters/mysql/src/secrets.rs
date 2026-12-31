@@ -1,6 +1,7 @@
 //! MySQL adapter for `SecretsUnitOfWorkFactory` and `SecretsUnitOfWork`.
 
 use async_trait::async_trait;
+use sqlx::Row as _;
 use kagivault_application::StoreError;
 use kagivault_application::ports::{SecretsUnitOfWork, SecretsUnitOfWorkFactory};
 use kagivault_domain::{
@@ -355,25 +356,41 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
         .fetch_optional(&mut *self.tx)
         .await
         .map_err(map_error)?;
-        row.map(|r| {
-            let sig: [u8; 64] = r
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| StoreError::Corrupt)?;
-            Ok(IdentityGrant::restore(
-                IdentityGrantId::from_uuid(uuid_from(&r.id)?),
-                MachineIdentityId::from_uuid(uuid_from(&r.machine_identity_id)?),
-                EnvironmentId::from_uuid(uuid_from(&r.environment_id)?),
-                OpaqueRecord::new(r.payload).map_err(|_| StoreError::Corrupt)?,
-                sig,
-                kagivault_domain::AccountId::from_uuid(uuid_from(&r.id)?),
-                timestamp_from(r.expires_at),
-                r.revoked_at.map(timestamp_from),
-                timestamp_from(r.created_at),
-            ))
-        })
-        .transpose()
+        let mut grant = row
+            .map(|r| {
+                let sig: [u8; 64] = r
+                    .signature
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| StoreError::Corrupt)?;
+                Ok(IdentityGrant::restore(
+                    IdentityGrantId::from_uuid(uuid_from(&r.id)?),
+                    MachineIdentityId::from_uuid(uuid_from(&r.machine_identity_id)?),
+                    EnvironmentId::from_uuid(uuid_from(&r.environment_id)?),
+                    OpaqueRecord::new(r.payload).map_err(|_| StoreError::Corrupt)?,
+                    sig,
+                    kagivault_domain::AccountId::from_uuid(uuid_from(&r.id)?),
+                    timestamp_from(r.expires_at),
+                    r.revoked_at.map(timestamp_from),
+                    timestamp_from(r.created_at),
+                ))
+            })
+            .transpose()?;
+        if let Some(g) = grant.as_mut() {
+            let signer_row =
+                sqlx::query("SELECT signer_account_id FROM identity_grants WHERE id = ?")
+                    .bind(g.id().as_uuid().as_bytes().as_slice())
+                    .fetch_optional(&mut *self.tx)
+                    .await
+                    .map_err(map_error)?;
+            if let Some(row) = signer_row {
+                let signer: Option<Vec<u8>> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+                if let Some(bytes) = signer {
+                    g.restore_signer(kagivault_domain::AccountId::from_uuid(uuid_from(&bytes)?));
+                }
+            }
+        }
+        Ok(grant)
     }
 
     async fn put_identity_grant(&mut self, grant: &IdentityGrant) -> Result<(), StoreError> {
@@ -417,6 +434,13 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
             .await
             .map_err(map_error)?;
         }
+        let signer = grant.signer_account_id().as_uuid();
+        sqlx::query("UPDATE identity_grants SET signer_account_id = ? WHERE id = ?")
+            .bind(signer.as_bytes().as_slice())
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
         Ok(())
     }
 
