@@ -21,21 +21,24 @@ pub mod time;
 pub mod value;
 pub mod vault;
 
-pub use access::{CollectionAccessGrant, OrgAction, OrganizationRole, is_org_action_allowed};
+pub use access::{
+    CollectionAccessGrant, EnvironmentAccessGrant, OrgAction, OrganizationRole,
+    is_org_action_allowed,
+};
 pub use audit::{AuditEvent, AuditOutcome};
 pub use error::DomainError;
 pub use identity::{
-    Account, AccountStatus, CredentialRecord, Device, DeviceKind, DeviceName, DisplayName,
-    DomainEvent, Email, EmergencyAccessGrant, EmergencyAccessState, Invitation, MachineIdentity,
-    OpaqueRecord, RecoveryEnrollment, Session, SessionPolicy, SessionState, TokenScope, TokenState,
-    TwoFactorEnrollment, TwoFactorMethod, TwoFactorPolicy,
+    Account, AccountPublicKeys, AccountStatus, CredentialRecord, Device, DeviceKind, DeviceName,
+    DisplayName, DomainEvent, Email, EmergencyAccessGrant, EmergencyAccessState, Invitation,
+    MachineIdentity, OpaqueRecord, RecoveryEnrollment, Session, SessionPolicy, SessionState,
+    TokenScope, TokenState, TwoFactorEnrollment, TwoFactorMethod, TwoFactorPolicy,
 };
 pub use ids::{
-    AccountId, AttachmentId, AuditEventId, CollectionId, CredentialId, DeviceId, EmergencyAccessId,
-    EnvironmentId, GroupId, IdentityGrantId, InfraSecretId, InvitationId, ItemId, KeyGrantId,
-    MachineIdentityId, MembershipId, OrgInvitationId, OrganizationId, OutboxJobId, PolicyId,
-    ProjectId, RecoveryId, RekeyRequestId, RotationScheduleId, SecretVersionId, SessionId,
-    TwoFactorId, VaultId,
+    AccountId, AttachmentId, AuditEventId, CertificateId, CollectionId, CredentialId, DeviceId,
+    EmergencyAccessId, EnvironmentId, GroupId, IdentityGrantId, InfraSecretId, InvitationId,
+    ItemId, KeyGrantId, MachineIdentityId, MembershipId, OrgInvitationId, OrganizationId,
+    OutboxJobId, PolicyId, ProjectId, RecoveryId, RekeyRequestId, RotationScheduleId,
+    SecretVersionId, SessionId, TwoFactorId, VaultId,
 };
 pub use organization::{
     Group, GroupMember, Membership, MembershipStatus, OrgInvitation, OrgPolicy, Organization,

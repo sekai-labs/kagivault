@@ -9,7 +9,7 @@ use crate::access::role::OrganizationRole;
 pub enum OrgAction {
     /// View organization metadata and membership list.
     ViewOrganization,
-    /// Invite, suspend, or remove members.
+    /// Invite, suspend, remove, or change roles of members.
     ManageMembers,
     /// Create or modify groups and group memberships.
     ManageGroups,
@@ -19,8 +19,12 @@ pub enum OrgAction {
     ViewAudit,
     /// Delete or transfer organization ownership.
     DeleteOrganization,
-    /// Read/write collection metadata (still requires Vault key grant to decrypt).
+    /// Manage vault collection metadata and permissions.
     ManageCollectionMetadata,
+    /// Manage secrets projects, environments, and machine identities.
+    ManageSecrets,
+    /// Manage certificates and expiry alerts.
+    ManageCertificates,
 }
 
 /// Evaluates whether `role` is permitted to perform `action`.
@@ -28,13 +32,13 @@ pub enum OrgAction {
 pub const fn is_org_action_allowed(role: OrganizationRole, action: OrgAction) -> bool {
     match action {
         OrgAction::ViewOrganization => true,
-        OrgAction::ManageMembers | OrgAction::ManagePolicies | OrgAction::ViewAudit => {
-            matches!(role, OrganizationRole::Owner | OrganizationRole::Admin)
-        }
-        OrgAction::ManageGroups | OrgAction::ManageCollectionMetadata => matches!(
-            role,
-            OrganizationRole::Owner | OrganizationRole::Admin | OrganizationRole::Manager
-        ),
+        OrgAction::ManageMembers
+        | OrgAction::ManageGroups
+        | OrgAction::ManagePolicies
+        | OrgAction::ViewAudit
+        | OrgAction::ManageCollectionMetadata
+        | OrgAction::ManageSecrets
+        | OrgAction::ManageCertificates => role.is_admin(),
         OrgAction::DeleteOrganization => matches!(role, OrganizationRole::Owner),
     }
 }
@@ -54,16 +58,24 @@ mod tests {
             OrgAction::DeleteOrganization
         ));
         assert!(is_org_action_allowed(
-            OrganizationRole::Manager,
+            OrganizationRole::Admin,
             OrgAction::ManageGroups
         ));
-        assert!(!is_org_action_allowed(
-            OrganizationRole::Manager,
-            OrgAction::ManagePolicies
+        assert!(is_org_action_allowed(
+            OrganizationRole::Admin,
+            OrgAction::ManageSecrets
         ));
         assert!(!is_org_action_allowed(
             OrganizationRole::Member,
             OrgAction::ManageMembers
+        ));
+        assert!(!is_org_action_allowed(
+            OrganizationRole::Viewer,
+            OrgAction::ManageCollectionMetadata
+        ));
+        assert!(is_org_action_allowed(
+            OrganizationRole::Viewer,
+            OrgAction::ViewOrganization
         ));
     }
 }

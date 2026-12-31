@@ -6,14 +6,16 @@
 /// Relation-based organization role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OrganizationRole {
-    /// Full organization ownership including billing/deletion/transfer.
+    /// Full organization ownership including deletion and ownership transfer.
     Owner,
     /// Administrative management (members, groups, policies, invitations).
     Admin,
-    /// Collection/group management without org-wide policy control.
+    /// Legacy collection manager (compatibility only during migration).
     Manager,
-    /// Standard member.
+    /// Standard member with access only through explicit resource permissions.
     Member,
+    /// Read-only member; management and writes are refused.
+    Viewer,
 }
 
 impl OrganizationRole {
@@ -25,6 +27,13 @@ impl OrganizationRole {
             Self::Admin => "admin",
             Self::Manager => "manager",
             Self::Member => "member",
+            Self::Viewer => "viewer",
         }
+    }
+
+    /// Whether the role is an organization administrator.
+    #[must_use]
+    pub const fn is_admin(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin)
     }
 }

@@ -92,6 +92,7 @@ define_uuid_id!(
     RotationScheduleId,
     "Identifier of a secret rotation schedule."
 );
+define_uuid_id!(CertificateId, "Identifier of a stored certificate.");
 
 #[cfg(test)]
 mod tests {

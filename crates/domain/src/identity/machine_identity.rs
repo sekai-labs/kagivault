@@ -48,6 +48,8 @@ pub struct MachineIdentity {
     scopes: Vec<TokenScope>,
     last_used_at: Option<Timestamp>,
     revoked_at: Option<Timestamp>,
+    agreement_public_key: Option<[u8; 32]>,
+    signing_public_key: Option<[u8; 32]>,
 }
 
 impl MachineIdentity {
@@ -66,6 +68,8 @@ impl MachineIdentity {
             scopes: Vec::new(),
             last_used_at: None,
             revoked_at: None,
+            agreement_public_key: None,
+            signing_public_key: None,
         }
     }
 
@@ -92,7 +96,77 @@ impl MachineIdentity {
             scopes,
             last_used_at,
             revoked_at,
+            agreement_public_key: None,
+            signing_public_key: None,
         }
+    }
+
+    /// Rebuilds a machine identity including its public keys.
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn restore_with_keys(
+        id: MachineIdentityId,
+        organization_id: OrganizationId,
+        name: DisplayName,
+        token: Option<TokenState>,
+        scopes: Vec<TokenScope>,
+        last_used_at: Option<Timestamp>,
+        revoked_at: Option<Timestamp>,
+        agreement_public_key: Option<[u8; 32]>,
+        signing_public_key: Option<[u8; 32]>,
+    ) -> Self {
+        let mut machine = Self::restore(
+            id,
+            organization_id,
+            name,
+            token,
+            scopes,
+            last_used_at,
+            revoked_at,
+        );
+        machine.agreement_public_key = agreement_public_key;
+        machine.signing_public_key = signing_public_key;
+        machine
+    }
+
+    /// Sets the X25519 and Ed25519 public keys for this machine identity.
+    pub fn set_public_keys(
+        &mut self,
+        agreement_public_key: [u8; 32],
+        signing_public_key: [u8; 32],
+    ) -> Result<(), DomainError> {
+        if self.is_revoked() {
+            return Err(DomainError::InvalidTransition {
+                entity: "machine identity",
+                from: "revoked",
+                action: "set public keys",
+            });
+        }
+        self.agreement_public_key = Some(agreement_public_key);
+        self.signing_public_key = Some(signing_public_key);
+        Ok(())
+    }
+
+    /// Restores stored public keys without validating lifecycle state.
+    pub fn restore_public_keys(
+        &mut self,
+        agreement_public_key: Option<[u8; 32]>,
+        signing_public_key: Option<[u8; 32]>,
+    ) {
+        self.agreement_public_key = agreement_public_key;
+        self.signing_public_key = signing_public_key;
+    }
+
+    /// X25519 public key used as an HPKE grant recipient.
+    #[must_use]
+    pub const fn agreement_public_key(&self) -> Option<[u8; 32]> {
+        self.agreement_public_key
+    }
+
+    /// Ed25519 public key for machine-signed requests.
+    #[must_use]
+    pub const fn signing_public_key(&self) -> Option<[u8; 32]> {
+        self.signing_public_key
     }
 
     /// Constructs a [`TokenState`] from stored digest and expiry.
