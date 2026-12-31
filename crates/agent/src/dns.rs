@@ -12,11 +12,21 @@ pub trait DnsProvider {
 }
 
 /// Cloudflare DNS API provider (token scoped to DNS edit).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct CloudflareDns {
     pub api_base: String,
     pub api_token: String,
     pub zone_id: String,
+}
+
+impl std::fmt::Debug for CloudflareDns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CloudflareDns")
+            .field("api_base", &self.api_base)
+            .field("api_token", &"<redacted>")
+            .field("zone_id", &self.zone_id)
+            .finish()
+    }
 }
 
 impl CloudflareDns {

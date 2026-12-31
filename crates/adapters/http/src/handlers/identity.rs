@@ -652,6 +652,20 @@ pub(crate) async fn post_two_factor_email_send(
     {
         return Err(map_app_err(&state, ApplicationError::Forbidden));
     }
+    let now = state.clock.now();
+    let allowed = state
+        .rate_limiter
+        .check_and_record(
+            &format!("2fa-email:{}", auth.session.account_id().as_uuid()),
+            5,
+            Seconds::from_secs(300),
+            now,
+        )
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    if !allowed {
+        return Err(map_app_err(&state, ApplicationError::RateLimited));
+    }
     send_email_factor_code(
         &*state.uow_factory,
         &*state.clock,

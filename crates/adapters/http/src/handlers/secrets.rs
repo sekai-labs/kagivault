@@ -29,7 +29,6 @@ use kagivault_protocol::secrets::{
     RollbackSecretRequest, SecretListResponse, SecretSummaryDto, SecretVersionDto,
     SecretVersionListResponse, SetRotationScheduleRequest,
 };
-use kagivault_protocol::sync::Cursor;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -638,6 +637,3 @@ pub(crate) async fn get_machine_environment_secrets(
         secrets,
     }))
 }
-
-#[allow(dead_code)]
-fn _keep(_: Cursor) {}
