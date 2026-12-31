@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.2.1] - 2027-01-01
+
+### Added
+- **Multi-Platform CLI & Packages:** Release pipeline now builds `kagivault-cli` and `kagivault-agent` for Linux (`x86_64`, `aarch64`), Debian/Ubuntu (`.deb` `amd64`/`arm64`), Arch Linux (`PKGBUILD`), Windows (`x86_64` `.zip`), and macOS (`aarch64`).
+- **URL Installers:** Added `scripts/install.sh` (Linux/macOS) and `scripts/install.ps1` (Windows) with SHA-256 verification.
+- **Automated GitHub Releases:** Tagged `v*` builds automatically publish a GitHub Release with containers (`.tar`), CLI packages, browser extensions (`.zip`), installers, and `sha256sums.txt`.
+
+### Fixed
+- Built `kagivault-web-wasm` assets in `scripts/test-all.sh` before Playwright E2E tests and added Playwright/npm caching in `.github/workflows/ci.yml`.
+
 ## [v0.2.0] - 2026-12-31
 
 ### Added
