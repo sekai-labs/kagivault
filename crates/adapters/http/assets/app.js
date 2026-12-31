@@ -179,6 +179,19 @@ function b64ToHex(b64) {
   return out;
 }
 
+function bytesToB64(bytes) {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+function b64ToBytes(text) {
+  const raw = atob(text);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
 function hexToB64(hex) {
   let bin = "";
   for (let i = 0; i < hex.length; i += 2) {
@@ -1184,6 +1197,18 @@ function bindAuthEvents() {
   });
   $("kv-2fa-form").addEventListener("submit", handleTwoFactorSubmit);
   $("kv-2fa-cancel").addEventListener("click", handleSignOut);
+  $("kv-2fa-method")?.addEventListener("change", () => {
+    setHidden($("kv-2fa-send-email"), $("kv-2fa-method").value !== "email");
+  });
+  $("kv-2fa-send-email")?.addEventListener("click", async () => {
+    clearBanner($("auth-banner"));
+    try {
+      await apiPost("/api/v1/auth/2fa/email/send", { sessionId: pendingSessionId });
+      showBanner($("auth-banner"), "If email two-step login is enrolled, a code has been sent.", "ok");
+    } catch (err) {
+      showBanner($("auth-banner"), errorMessage(err, "Could not send the email code."), "error");
+    }
+  });
   $("kv-unlock-form").addEventListener("submit", handleUnlockSubmit);
   $("kv-unlock-signout").addEventListener("click", handleSignOut);
   $("kv-unlock-reveal-password").addEventListener("click", () => {
@@ -1369,6 +1394,41 @@ async function loadTwoFactorStatus() {
     typeof entry === "string" ? entry : entry.method
   );
   $("acct-2fa-status").textContent = methods.length > 0 ? methods.join(", ") : "None";
+  const list = $("acct-2fa-list");
+  if (!list) return;
+  list.replaceChildren();
+  if (methods.length === 0) {
+    const li = document.createElement("li");
+    li.className = "text-xs text-ink-muted";
+    li.textContent = "No two-step login methods enrolled yet.";
+    list.appendChild(li);
+    return;
+  }
+  for (const method of methods) {
+    const li = document.createElement("li");
+    li.className = "flex items-center gap-2 rounded-lg border border-line bg-sunken/50 px-2.5 py-1.5";
+    const name = document.createElement("span");
+    name.className = "text-xs font-semibold text-ink";
+    name.textContent = method;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "kv-link-button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`Remove ${method} from your account? Existing sessions will be signed out.`)) return;
+      clearBanner($("acct-banner"));
+      try {
+        await apiPost("/api/v1/auth/2fa/remove", { method });
+        showBanner($("acct-banner"), "Second factor removed. Please sign in again.", "ok");
+        setTimeout(() => { window.location.href = "/app/vault"; }, 900);
+      } catch (err) {
+        if (redirectUnauthorized(err)) return;
+        showBanner($("acct-banner"), errorMessage(err, "Could not remove the factor."), "error");
+      }
+    });
+    li.append(name, remove);
+    list.appendChild(li);
+  }
 }
 
 function clearEnrollmentResults() {
@@ -1386,16 +1446,27 @@ function clearEnrollmentResults() {
   $("acct-enroll-code").value = "";
 }
 
+let pendingEnrollMethod = "totp";
+
 async function handleEnrollStart() {
   const banner = $("acct-banner");
   clearBanner(banner);
   clearEnrollmentResults();
   const method = $("acct-enroll-method").value;
+  pendingEnrollMethod = method;
   const button = $("acct-enroll-start");
   setBusy(button, true, "Starting…");
   try {
     const data = await apiPost("/api/v1/auth/2fa/enroll", { method });
-    if (method === "totp") {
+    if (method === "email") {
+      const result = $("acct-enroll-result");
+      const pre = document.createElement("pre");
+      pre.textContent = "A six-digit code was sent to your email. Enter it below to confirm enrollment.";
+      result.appendChild(pre);
+      result.classList.remove("hidden");
+      setHidden($("acct-enroll-verify-form"), false);
+      $("acct-enroll-code").focus();
+    } else if (method === "totp") {
       const result = $("acct-enroll-result");
       const pre = document.createElement("pre");
       pre.textContent = `Secret: ${data.secret}\n\nProvisioning URI:\n${data.otpauthUri}`;
@@ -1441,7 +1512,7 @@ async function handleEnrollVerify(event) {
     csrfToken = session.csrfToken || csrfToken;
     await apiPost("/api/v1/auth/2fa/enroll/verify", {
       sessionId: session.sessionId,
-      method: "totp",
+      method: pendingEnrollMethod,
       proof,
     });
     showBanner(banner, "Two-factor enrollment confirmed.", "ok");
@@ -1462,11 +1533,42 @@ async function initAccountPage() {
     const session = await apiGet("/api/v1/auth/session");
     csrfToken = session.csrfToken || "";
     sessionEmail = session.email;
-    await Promise.all([loadAccountSessions(), loadTwoFactorStatus()]);
+    await Promise.all([loadAccountSessions(), loadTwoFactorStatus(), loadTravelMode()]);
   } catch (err) {
     if (redirectUnauthorized(err)) return;
     showBanner(banner, errorMessage(err, "Could not load the account."), "error");
   }
+  $("acct-travel-enable")?.addEventListener("click", async () => {
+    clearBanner(banner);
+    // Purge decrypted data in this browser before acknowledging activation.
+    clearVaultDom();
+    clearSensitiveInputs();
+    if (wasm) wasm.lock();
+    try {
+      localStorage.removeItem("kv-collection-key");
+    } catch {
+      // Storage may be unavailable.
+    }
+    try {
+      await apiPost("/api/v1/travel-mode", { enabled: true, clientPurgeAcknowledged: true });
+      await loadTravelMode();
+      showBanner(banner, "Travel Mode enabled. Local decrypted vault data was purged.", "ok");
+    } catch (err) {
+      if (redirectUnauthorized(err)) return;
+      showBanner(banner, errorMessage(err, "Could not enable Travel Mode."), "error");
+    }
+  });
+  $("acct-travel-disable")?.addEventListener("click", async () => {
+    clearBanner(banner);
+    try {
+      await apiPost("/api/v1/travel-mode", { enabled: false, clientPurgeAcknowledged: false });
+      await loadTravelMode();
+      showBanner(banner, "Travel Mode disabled.", "ok");
+    } catch (err) {
+      if (redirectUnauthorized(err)) return;
+      showBanner(banner, errorMessage(err, "Could not disable Travel Mode."), "error");
+    }
+  });
   $("acct-enroll-start").addEventListener("click", handleEnrollStart);
   $("acct-enroll-verify-form").addEventListener("submit", handleEnrollVerify);
   const signOut = async () => {
@@ -1487,6 +1589,17 @@ async function initAccountPage() {
   $("kv-lock")?.addEventListener("click", () => {
     window.location.href = "/app/vault";
   });
+}
+
+async function loadTravelMode() {
+  const status = await apiGet("/api/v1/travel-mode");
+  const badge = $("acct-travel-badge");
+  if (badge) {
+    badge.textContent = status.enabled ? "Enabled" : "Off";
+    badge.className = "kv-badge " + (status.enabled ? "kv-badge-accent" : "kv-badge-neutral");
+  }
+  if ($("acct-travel-enable")) $("acct-travel-enable").disabled = Boolean(status.enabled);
+  if ($("acct-travel-disable")) $("acct-travel-disable").disabled = !status.enabled;
 }
 
 function renderOrgAudit(events) {
@@ -1521,6 +1634,121 @@ async function loadOrgAudit(orgId) {
   renderOrgAudit(data.events || []);
 }
 
+async function collectionMetadataKey() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem("kv-collection-key");
+  } catch {
+    raw = null;
+  }
+  if (raw) {
+    return crypto.subtle.importKey("raw", b64ToBytes(raw), "AES-GCM", false, ["encrypt"]);
+  }
+  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+  try {
+    localStorage.setItem("kv-collection-key", bytesToB64(keyBytes));
+  } catch {
+    // Storage unavailable; metadata stays in memory only for this action.
+  }
+  return crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+}
+
+async function encryptCollectionMetadata(name) {
+  const key = await collectionMetadataKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const cipher = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode(JSON.stringify({ name }))
+  );
+  const out = new Uint8Array(iv.length + cipher.byteLength);
+  out.set(iv, 0);
+  out.set(new Uint8Array(cipher), iv.length);
+  return bytesToB64(out);
+}
+
+function renderSimpleList(list, items, emptyText, mapper) {
+  if (!list) return;
+  list.replaceChildren();
+  if (!items || items.length === 0) {
+    const li = document.createElement("li");
+    li.className = "kv-vault-list-empty rounded-xl border border-dashed border-line";
+    li.textContent = emptyText;
+    list.appendChild(li);
+    return;
+  }
+  for (const item of items) {
+    const li = document.createElement("li");
+    li.className = "rounded-xl border border-line bg-sunken/40 px-4 py-3";
+    mapper(li, item);
+    list.appendChild(li);
+  }
+}
+
+async function loadOrgMembers(orgId) {
+  const data = await apiGet(`/api/v1/orgs/${orgId}/members`);
+  renderSimpleList($("org-members"), data.members || [], "No members.", (li, member) => {
+    const title = document.createElement("div");
+    title.className = "font-semibold text-ink";
+    title.textContent = `${member.role} · ${member.status}`;
+    const meta = document.createElement("div");
+    meta.className = "mt-1 break-all font-mono text-xs text-ink-muted";
+    meta.textContent = member.accountId;
+    li.append(title, meta);
+  });
+}
+
+async function loadOrgGroups(orgId) {
+  const data = await apiGet(`/api/v1/orgs/${orgId}/groups`);
+  renderSimpleList($("org-groups"), data.groups || [], "No groups yet.", (li, group) => {
+    const title = document.createElement("div");
+    title.className = "font-semibold text-ink";
+    title.textContent = group.name;
+    const meta = document.createElement("div");
+    meta.className = "mt-1 break-all font-mono text-xs text-ink-muted";
+    meta.textContent = group.id;
+    li.append(title, meta);
+  });
+}
+
+async function loadOrgCollections(orgId) {
+  const data = await apiGet(`/api/v1/orgs/${orgId}/collections`);
+  renderSimpleList($("org-collections"), data.collections || [], "No collections yet.", (li, col) => {
+    const title = document.createElement("div");
+    title.className = "font-semibold text-ink";
+    title.textContent = col.travelSafe ? "Travel-safe collection" : "Collection";
+    const meta = document.createElement("div");
+    meta.className = "mt-1 break-all font-mono text-xs text-ink-muted";
+    meta.textContent = `id ${col.id} · key v${col.currentKeyVersion}`;
+    li.append(title, meta);
+  });
+}
+
+async function loadOrgCertificates(orgId) {
+  const certs = await apiGet(`/api/v1/orgs/${orgId}/certificates`);
+  renderSimpleList($("org-certificates"), certs.certificates || [], "No certificates stored.", (li, cert) => {
+    const title = document.createElement("div");
+    title.className = "font-semibold text-ink";
+    title.textContent = `${cert.name} · ${cert.domains.join(", ")}`;
+    const meta = document.createElement("div");
+    meta.className = "mt-1 text-xs text-ink-muted";
+    meta.textContent = `expires ${formatTimestamp(cert.notAfter)} · ${cert.source}`;
+    li.append(title, meta);
+  });
+  const alerts = await apiGet(`/api/v1/orgs/${orgId}/certificates/alerts`);
+  renderSimpleList($("org-cert-alerts"), alerts.alerts || [], "No expiry alerts.", (li, alert) => {
+    const title = document.createElement("div");
+    title.className = "font-semibold text-danger-ink";
+    title.textContent = `${alert.certificate.name} · ${alert.status}`;
+    const meta = document.createElement("div");
+    meta.className = "mt-1 text-xs text-ink-muted";
+    meta.textContent = alert.secondsUntilExpiry <= 0
+      ? "Certificate has expired."
+      : `Expires in ${Math.ceil(alert.secondsUntilExpiry / 86400)} day(s).`;
+    li.append(title, meta);
+  });
+}
+
 async function initOrganizationPage() {
   const pageEl = qs("[data-page]");
   const orgId = pageEl?.dataset.orgId || "";
@@ -1529,11 +1757,70 @@ async function initOrganizationPage() {
     const session = await apiGet("/api/v1/auth/session");
     csrfToken = session.csrfToken || "";
     sessionEmail = session.email;
-    await loadOrgAudit(orgId);
   } catch (err) {
     if (redirectUnauthorized(err)) return;
     showBanner(banner, errorMessage(err, "Could not load organization data."), "error");
   }
+  await Promise.allSettled([
+    loadOrgAudit(orgId),
+    loadOrgMembers(orgId),
+    loadOrgGroups(orgId),
+    loadOrgCollections(orgId),
+    loadOrgCertificates(orgId),
+  ]);
+  $("org-collection-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearBanner(banner);
+    const name = $("org-collection-name").value.trim();
+    if (!name) {
+      showBanner(banner, "Enter a collection name.", "error");
+      return;
+    }
+    const button = $("org-collection-submit");
+    setBusy(button, true, "Creating…");
+    try {
+      const encryptedMetadata = await encryptCollectionMetadata(name);
+      await apiPost("/api/v1/collections", {
+        organizationId: orgId,
+        encryptedMetadata,
+        travelSafe: $("org-collection-travel").checked,
+      });
+      $("org-collection-name").value = "";
+      showBanner(banner, "Collection created.", "ok");
+      await loadOrgCollections(orgId);
+      await loadOrgAudit(orgId);
+    } catch (err) {
+      if (redirectUnauthorized(err)) return;
+      showBanner(banner, errorMessage(err, "Could not create the collection."), "error");
+    } finally {
+      setBusy(button, false);
+    }
+  });
+  $("org-collection-access-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    clearBanner(banner);
+    const collectionId = $("org-access-collection").value.trim();
+    const accountId = $("org-access-account").value.trim();
+    if (!collectionId || !accountId) {
+      showBanner(banner, "Enter both a collection ID and an account ID.", "error");
+      return;
+    }
+    const button = $("org-access-submit");
+    setBusy(button, true, "Saving…");
+    try {
+      await apiPost(`/api/v1/collections/${collectionId}/access`, {
+        accountId,
+        canWrite: $("org-access-write").checked,
+      });
+      showBanner(banner, "Collection permission updated.", "ok");
+      await loadOrgAudit(orgId);
+    } catch (err) {
+      if (redirectUnauthorized(err)) return;
+      showBanner(banner, errorMessage(err, "Could not update the permission."), "error");
+    } finally {
+      setBusy(button, false);
+    }
+  });
   $("org-invite-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearBanner(banner);
@@ -1654,12 +1941,41 @@ async function initOrganizationPage() {
   });
 }
 
+async function loadOrgsList() {
+  const data = await apiGet("/api/v1/orgs");
+  const list = $("orgs-list");
+  if (!list) return;
+  list.replaceChildren();
+  const orgs = data.organizations || [];
+  if (orgs.length === 0) {
+    const li = document.createElement("li");
+    li.className = "kv-vault-list-empty rounded-xl border border-dashed border-line";
+    li.textContent = "No organizations yet.";
+    list.appendChild(li);
+    return;
+  }
+  for (const org of orgs) {
+    const li = document.createElement("li");
+    li.className = "flex items-center justify-between gap-3 rounded-xl border border-line bg-sunken/40 px-4 py-3";
+    const name = document.createElement("span");
+    name.className = "min-w-0 truncate font-semibold text-ink";
+    name.textContent = org.name;
+    const open = document.createElement("a");
+    open.className = "kv-btn kv-btn-secondary kv-btn-sm";
+    open.href = `/app/orgs/${org.id}`;
+    open.textContent = "Open";
+    li.append(name, open);
+    list.appendChild(li);
+  }
+}
+
 async function initOrgsPage() {
   const banner = $("orgs-banner");
   try {
     const session = await apiGet("/api/v1/auth/session");
     csrfToken = session.csrfToken || "";
     sessionEmail = session.email;
+    await loadOrgsList();
   } catch (err) {
     if (redirectUnauthorized(err)) return;
     showBanner(banner, errorMessage(err, "Could not load your session."), "error");
@@ -1695,6 +2011,7 @@ async function initOrgsPage() {
       result.classList.remove("hidden");
       $("org-create-name").value = "";
       showBanner(banner, "Organization created.", "ok");
+      await loadOrgsList().catch(() => {});
     } catch (err) {
       if (redirectUnauthorized(err)) return;
       showBanner(banner, errorMessage(err, "Could not create the organization."), "error");

@@ -65,6 +65,9 @@
       </div>
       <span class="kv-badge kv-badge-neutral">Active methods: <span id="acct-2fa-status" class="ml-1 font-semibold text-ink">Loading…</span></span>
     </div>
+    <div class="kv-card-body border-b border-line">
+      <ul id="acct-2fa-list" class="flex flex-wrap gap-2"></ul>
+    </div>
     <div class="kv-card-body space-y-4">
       <div class="rounded-xl border border-line bg-sunken/60 p-4">
         <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -72,6 +75,7 @@
             <label for="acct-enroll-method" class="kv-label">Enrollment method</label>
             <select id="acct-enroll-method" class="kv-select">
               <option value="totp">Authenticator app (TOTP)</option>
+              <option value="email">Email one-time codes</option>
               <option value="recovery_code">Recovery codes</option>
             </select>
           </div>
@@ -90,6 +94,23 @@
       </form>
 
       <div id="acct-recovery-codes" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+    </div>
+  </section>
+
+  <section class="kv-card">
+    <div class="kv-card-head">
+      <div>
+        <h2 class="kv-card-title">Travel Mode</h2>
+        <p class="kv-card-desc">Hide non-travel-safe vaults and collections from sync and purge local copies.</p>
+      </div>
+      <span id="acct-travel-badge" class="kv-badge kv-badge-neutral">Off</span>
+    </div>
+    <div class="kv-card-body space-y-3">
+      <p class="text-sm text-ink-muted">Enabling Travel Mode first clears decrypted data from this browser, then asks the server to withhold items marked unsafe for travel. Copies on other devices, clones, or backups are outside its guarantee.</p>
+      <div class="flex flex-wrap gap-2">
+        <button id="acct-travel-enable" class="kv-btn kv-btn-primary" type="button">Purge local data and enable Travel Mode</button>
+        <button id="acct-travel-disable" class="kv-btn kv-btn-secondary" type="button">Disable Travel Mode</button>
+      </div>
     </div>
   </section>
 </div>

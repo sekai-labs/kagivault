@@ -7,11 +7,15 @@
   <title>{% block title %}Kagivault{% endblock %}</title>
   <script src="/app/assets/theme.js"></script>
   <link rel="stylesheet" href="/app/assets/app.css">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
   <script src="/app/assets/htmx.min.js" defer></script>
 </head>
 <body class="min-h-screen">
   {% block body %}{% endblock %}
   <script type="module" src="/app/assets/ui.js"></script>
   {% block scripts %}{% endblock %}
+  <footer class="px-4 py-3 text-center text-xs text-ink-muted">
+    <a class="kv-link-button" href="https://codeberg.org/sekai-labs/kagivault" rel="noopener noreferrer">Source code (AGPL-3.0)</a>
+  </footer>
 </body>
 </html>

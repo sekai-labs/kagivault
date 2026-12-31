@@ -41,9 +41,9 @@
           <div>
             <label for="org-invite-role" class="kv-label">Role</label>
             <select id="org-invite-role" class="kv-select">
+              <option value="viewer">Viewer</option>
               <option value="member">Member</option>
               <option value="admin">Admin</option>
-              <option value="manager">Manager</option>
               <option value="owner">Owner</option>
             </select>
           </div>
@@ -120,6 +120,73 @@
           </div>
           <button id="org-offboard-submit" class="kv-btn kv-btn-danger" type="submit">Offboard member</button>
         </form>
+      </div>
+    </section>
+
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Members</h2>
+          <p class="kv-card-desc">Active and revoked memberships.</p>
+        </div>
+      </div>
+      <div class="kv-card-body"><ul id="org-members" class="space-y-2 text-sm"></ul></div>
+    </section>
+
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Groups</h2>
+          <p class="kv-card-desc">Organization groups.</p>
+        </div>
+      </div>
+      <div class="kv-card-body"><ul id="org-groups" class="space-y-2 text-sm"></ul></div>
+    </section>
+
+    <section class="kv-card lg:col-span-2">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Collections and permissions</h2>
+          <p class="kv-card-desc">Create a collection and grant per-member read or read/write permission.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-4">
+        <form novalidate id="org-collection-form" class="grid gap-3 sm:grid-cols-2">
+          <div class="sm:col-span-2">
+            <label for="org-collection-name" class="kv-label">Collection name (encrypted metadata is derived locally)</label>
+            <input id="org-collection-name" type="text" required class="kv-input">
+          </div>
+          <div>
+            <label for="org-collection-travel" class="flex items-center gap-2 text-sm"><input id="org-collection-travel" type="checkbox" class="kv-checkbox" checked> Travel-safe</label>
+          </div>
+          <button id="org-collection-submit" class="kv-btn kv-btn-primary sm:justify-self-end" type="submit">Create collection</button>
+        </form>
+        <ul id="org-collections" class="space-y-2 text-sm"></ul>
+        <form novalidate id="org-collection-access-form" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] sm:items-end">
+          <div>
+            <label for="org-access-collection" class="kv-label">Collection ID</label>
+            <input id="org-access-collection" type="text" class="kv-input font-mono" placeholder="UUID">
+          </div>
+          <div>
+            <label for="org-access-account" class="kv-label">Account ID</label>
+            <input id="org-access-account" type="text" class="kv-input font-mono" placeholder="UUID">
+          </div>
+          <label class="flex min-h-11 items-center gap-2 text-sm"><input id="org-access-write" type="checkbox" class="kv-checkbox"> Write</label>
+          <button id="org-access-submit" class="kv-btn kv-btn-secondary" type="submit">Set permission</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="kv-card lg:col-span-2">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Certificates and expiry alerts</h2>
+          <p class="kv-card-desc">Public certificate inventory; private keys never reach the server.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-3">
+        <ul id="org-cert-alerts" class="space-y-2 text-sm"></ul>
+        <ul id="org-certificates" class="space-y-2 text-sm"></ul>
       </div>
     </section>
 
