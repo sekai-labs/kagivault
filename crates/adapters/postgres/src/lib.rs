@@ -11,6 +11,7 @@ use kagivault_domain::{SecretDigest, Timestamp};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 use time::OffsetDateTime;
 
+pub mod certificate;
 pub mod identity;
 pub mod org;
 pub mod secrets;
