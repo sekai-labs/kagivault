@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Format, lint, test, dependencies
+    name: Full test flow
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,26 +19,15 @@ jobs:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - uses: Swatinem/rust-cache@v2
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets
-
-      - name: Dependency boundaries
-        run: ./scripts/check-dependency-boundaries.sh
-
-      - name: Canary scan self-test
-        run: ./scripts/canary-scan.sh --self-test
-
-      - name: Tests
-        run: cargo test --workspace
 
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
 
-      - name: Dependency advisories, bans, licenses, sources
-        run: cargo deny check
+      - name: Full test flow
+        run: ./scripts/test-all.sh

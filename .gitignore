@@ -33,8 +33,10 @@ DESIGN.md
 PLAN.md
 
 # ---> Test and browser artifacts
-e2e/
+/e2e/
 e2e-artifacts/
+tests/e2e/node_modules/
+dist/
 test-results/
 playwright-report/
 playwright/.cache/

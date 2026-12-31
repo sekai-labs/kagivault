@@ -73,6 +73,8 @@ allow_only kagivault-server \
 allow_only kagivault-adapters-http \
     kagivault-domain kagivault-application kagivault-protocol
 allow_only kagivault-cli kagivault-client kagivault-crypto kagivault-protocol
+allow_only kagivault-agent
+allow_only kagivault-e2e kagivault-client kagivault-crypto kagivault-protocol
 allow_only kagivault-web-wasm kagivault-client kagivault-crypto kagivault-protocol
 allow_only kagivault-extension kagivault-client kagivault-crypto kagivault-protocol
 
@@ -85,7 +87,7 @@ require_edge kagivault-adapter-sqlite kagivault-application
 # Only clients may reach the client crate; server and HTTP must not.
 while IFS= read -r pkg; do
     case "$pkg" in
-        kagivault-client|kagivault-cli|kagivault-web-wasm|kagivault-extension) continue ;;
+        kagivault-client|kagivault-cli|kagivault-e2e|kagivault-web-wasm|kagivault-extension) continue ;;
     esac
     if deps_of "$pkg" | grep -qx kagivault-client; then
         printf 'FAIL: %s must not depend on kagivault-client\n' "$pkg" >&2
