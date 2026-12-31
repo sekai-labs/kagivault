@@ -13,3 +13,10 @@ workspace = true
 kagivault-client = { path = "../client", version = "0.1.0" }
 kagivault-crypto = { path = "../crypto", version = "0.1.0" }
 kagivault-protocol = { path = "../protocol", version = "0.1.0" }
+serde_json = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls", "json"] }
+uuid = "1"
+zeroize = "1"
+
+[dev-dependencies]
+rand = "0.10"
