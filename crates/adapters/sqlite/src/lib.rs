@@ -15,6 +15,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
+pub mod certificate;
 pub mod identity;
 pub mod org;
 pub mod secrets;
