@@ -8,22 +8,13 @@ Axum and SQLx.
 
 > **Security notice:** Kagivault has **not** been independently security audited.
 > Do not use it for real production secrets until an independent audit is
-> completed. The cryptographic provider audit gaps are recorded in
-> [Cryptographic design](docs/crypto-design.md).
+> completed.
 
 Kagivault is licensed under `AGPL-3.0-only`. Source code:
 https://codeberg.org/sekai-labs/kagivault
 
 ## Documentation
 
-- [Feature map](docs/feature-map.md)
-- [Threat model](docs/threat-model.md)
-- [Cryptographic design](docs/crypto-design.md)
-- [Architecture](docs/architecture.md)
-- [Implementation plan](docs/implementation-plan.md)
-- [Execution plan](docs/plan.md)
-- [Decisions](docs/decisions.md)
-- [Zero-knowledge design (review draft)](docs/zero-knowledge-design.md)
 - [OPAQUE setup backup and restore](docs/opaque-setup.md)
 - [Rate limiting operations](docs/rate-limiting.md)
 
@@ -42,5 +33,4 @@ Run the complete verification flow (also used by CI):
 
 It requires Rust, Docker (for disposable PostgreSQL/MySQL and Pebble ACME
 containers), Node/npm (Playwright), and OpenSSL. Screenshots are written to
-`docs/screenshots/e2e/`. See [docs/report.md](docs/report.md) for what is
-verified and what remains untested.
+`docs/screenshots/e2e/`.
