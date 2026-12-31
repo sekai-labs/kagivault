@@ -9,6 +9,7 @@
 //! [`ports`] and the composition root supplies clocks, identifiers, and
 //! entropy.
 
+pub mod certificate;
 pub mod error;
 pub mod identity;
 pub mod organization;
