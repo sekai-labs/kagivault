@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Kagivault</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="header">
+      <span class="brand" aria-hidden="true">K</span>
+      <div>
+        <h1>Kagivault</h1>
+        <p class="muted">Exact-origin autofill</p>
+      </div>
+    </header>
+    <p id="banner" class="banner hidden" role="status" aria-live="polite"></p>
+
+    <section id="lock-view" class="card">
+      <label for="passphrase">Vault passphrase</label>
+      <input id="passphrase" type="password" autocomplete="current-password" aria-describedby="passphrase-hint">
+      <p id="passphrase-hint" class="muted small">Items stay encrypted in this browser. The passphrase never leaves the extension.</p>
+      <button id="unlock" type="button" class="primary">Unlock</button>
+    </section>
+
+    <section id="vault-view" class="hidden">
+      <div class="card">
+        <p class="small muted">Active tab origin</p>
+        <p id="active-origin" class="mono">Checking…</p>
+        <p id="idn-warning" class="banner warning hidden">Internationalized domain name detected: check the punycode spelling before filling.</p>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <h2>Items</h2>
+          <button id="lock" type="button" class="ghost small-btn">Lock</button>
+        </div>
+        <ul id="item-list" class="items"></ul>
+      </div>
+
+      <form id="add-form" class="card" novalidate>
+        <h2>Add login</h2>
+        <label for="item-title">Title</label>
+        <input id="item-title" type="text" required>
+        <label for="item-origin">Website origin</label>
+        <input id="item-origin" type="url" placeholder="https://example.com" required>
+        <label for="item-username">Username</label>
+        <input id="item-username" type="text" autocomplete="off">
+        <label for="item-password">Password</label>
+        <input id="item-password" type="password" autocomplete="new-password">
+        <button id="save-item" type="submit" class="primary">Save item</button>
+      </form>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
