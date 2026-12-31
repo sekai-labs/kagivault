@@ -108,6 +108,62 @@ impl OrganizationUnitOfWork for MemoryOrgUow {
         Ok(())
     }
 
+    async fn list_organizations_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<Organization>, StoreError> {
+        let org_ids: Vec<OrganizationId> = self
+            .state
+            .memberships
+            .values()
+            .filter(|m| {
+                m.account_id() == account_id
+                    && m.status() == kagivault_domain::MembershipStatus::Active
+            })
+            .map(|m| m.organization_id())
+            .collect();
+        Ok(org_ids
+            .into_iter()
+            .filter_map(|id| self.state.orgs.get(&id).cloned())
+            .collect())
+    }
+
+    async fn list_org_invitations(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<OrgInvitation>, StoreError> {
+        Ok(self
+            .state
+            .invitations
+            .values()
+            .filter(|i| i.organization_id() == org_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn list_groups(&mut self, org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
+        Ok(self
+            .state
+            .groups
+            .values()
+            .filter(|g| g.organization_id() == org_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn list_policies(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<OrgPolicy>, StoreError> {
+        Ok(self
+            .state
+            .policies
+            .values()
+            .filter(|p| p.organization_id() == org_id)
+            .cloned()
+            .collect())
+    }
+
     async fn get_group(&mut self, id: GroupId) -> Result<Option<Group>, StoreError> {
         Ok(self.state.groups.get(&id).cloned())
     }

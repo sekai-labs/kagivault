@@ -49,6 +49,15 @@ pub async fn require_org_action(
     authorize_org(&mut *uow, principal, org_id, action).await
 }
 
+/// Lists organizations where `principal` has an active membership.
+pub async fn list_organizations(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+) -> Result<Vec<Organization>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_organizations_for_account(principal).await?)
+}
+
 /// Creates an organization with `principal` as its initial `Owner`.
 pub async fn create_organization(
     factory: &dyn OrganizationUnitOfWorkFactory,
@@ -111,7 +120,11 @@ pub async fn invite_org_member(
     let digest = hasher.sha256(&raw_token);
 
     let mut uow = factory.begin().await?;
-    authorize_org(&mut *uow, principal, org_id, OrgAction::ManageMembers).await?;
+    let actor = authorize_org(&mut *uow, principal, org_id, OrgAction::ManageMembers).await?;
+    // Only an Owner may grant Owner; Admin may grant up to Admin.
+    if matches!(role, OrganizationRole::Owner) && actor.role() != OrganizationRole::Owner {
+        return Err(ApplicationError::Forbidden);
+    }
     let inv_id = OrgInvitationId::from_uuid(ids.next_uuid());
     let inv = OrgInvitation::issue(inv_id, org_id, email, role, digest, now, expires_at)?;
     uow.put_org_invitation(&inv).await?;
@@ -308,6 +321,21 @@ pub async fn offboard_member(
         .await?
         .ok_or(ApplicationError::NotFound)?;
 
+    // Never remove the last active Owner.
+    if target.role() == OrganizationRole::Owner {
+        let active_owners = org_uow
+            .list_memberships(org_id)
+            .await?
+            .into_iter()
+            .filter(|m| {
+                m.status() == MembershipStatus::Active && m.role() == OrganizationRole::Owner
+            })
+            .count();
+        if active_owners <= 1 {
+            return Err(ApplicationError::Forbidden);
+        }
+    }
+
     let remaining = rekey_hook
         .remaining_grant_holders(org_id, target_account_id)
         .await?;
@@ -351,6 +379,11 @@ pub async fn offboard_member(
     org_uow.enqueue_outbox(&job).await?;
     org_uow.commit().await?;
 
+    // Revoke collection/environment permissions and key grants for the member.
+    rekey_hook
+        .revoke_member_access(org_id, target_account_id, now)
+        .await?;
+
     // Revoke active Identity sessions for the offboarded member (never touches personal vault).
     let mut id_uow = identity_factory.begin().await?;
     for mut sess in id_uow.list_sessions_by_account(target_account_id).await? {
@@ -361,6 +394,50 @@ pub async fn offboard_member(
     }
     id_uow.commit().await?;
     Ok(())
+}
+
+/// Lists organization members for an authorized principal.
+pub async fn list_org_members(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<Membership>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_memberships(org_id).await?)
+}
+
+/// Lists organization invitations for an authorized principal.
+pub async fn list_org_invitations(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<OrgInvitation>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ManageMembers).await?;
+    Ok(uow.list_org_invitations(org_id).await?)
+}
+
+/// Lists organization groups for an authorized principal.
+pub async fn list_org_groups(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<Group>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_groups(org_id).await?)
+}
+
+/// Lists organization policies for an authorized principal.
+pub async fn list_org_policies(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<OrgPolicy>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_policies(org_id).await?)
 }
 
 /// Lists organization audit events for an authorized principal.
