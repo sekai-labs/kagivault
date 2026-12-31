@@ -1,32 +1,47 @@
 //! Axum `/api/v1/secrets/*` handlers for infrastructure secrets, rollback,
-//! machine-identity grants, and rotation schedules.
+//! environment permissions, machine-identity grants, and rotation schedules.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use kagivault_application::ApplicationError;
 use kagivault_application::secrets::{
-    create_environment, create_project, publish_secret_version,
-    read_environment_secrets_for_machine, rollback_secret, set_rotation_schedule,
+    create_environment, create_project, grant_machine_environment, list_environment_access,
+    list_environment_secrets, list_environments, list_machine_environment_grants, list_projects,
+    list_secret_versions, publish_secret_version, read_environment_secrets_for_machine,
+    revoke_environment_access, revoke_machine_environment, rollback_secret, set_environment_access,
+    set_rotation_schedule,
 };
 use kagivault_domain::{
-    DisplayName, EnvironmentId, InfraSecretId, OrganizationId, ProjectId, Seconds,
+    AccountId, DisplayName, EnvironmentId, InfraSecretId, MachineIdentityId, OrganizationId,
+    ProjectId, Seconds,
 };
 use kagivault_protocol::Envelope;
-
-use crate::json::ApiJson;
 use kagivault_protocol::secrets::{
-    CreateEnvironmentRequest, CreateProjectRequest, EncryptedSecretDto,
-    PublishSecretVersionRequest, PublishSecretVersionResponse, RollbackSecretRequest,
-    SetRotationScheduleRequest,
+    CreateEnvironmentRequest, CreateProjectRequest, EncryptedSecretDto, EnvironmentAccessDto,
+    EnvironmentAccessListResponse, EnvironmentAccessRequest, EnvironmentDto,
+    EnvironmentListResponse, GrantMachineEnvironmentRequest, MachineEnvironmentGrantDto,
+    MachineEnvironmentGrantListResponse, MachineEnvironmentResponse, ProjectDto,
+    ProjectListResponse, PublishSecretVersionRequest, PublishSecretVersionResponse,
+    RollbackSecretRequest, SecretListResponse, SecretSummaryDto, SecretVersionDto,
+    SecretVersionListResponse, SetRotationScheduleRequest,
 };
+use kagivault_protocol::sync::Cursor;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{authenticate_request, extract_token, map_app_err};
+use crate::json::ApiJson;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectsQuery {
+    pub organization_id: Option<Uuid>,
+}
 
 pub(crate) async fn post_create_project(
     State(state): State<AppState>,
@@ -38,12 +53,12 @@ pub(crate) async fn post_create_project(
         .secrets_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let name = DisplayName::parse(&req.name)
-        .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let name = DisplayName::parse(&req.name)
+        .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
     let id = create_project(
         &**sec_factory,
         &**org_factory,
@@ -56,6 +71,44 @@ pub(crate) async fn post_create_project(
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn get_projects(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<ProjectsQuery>,
+) -> Result<Json<ProjectListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_id = query
+        .organization_id
+        .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?;
+    let projects = list_projects(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        OrganizationId::from_uuid(org_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(ProjectListResponse {
+        projects: projects
+            .into_iter()
+            .map(|p| ProjectDto {
+                id: p.id().as_uuid(),
+                organization_id: p.organization_id().as_uuid(),
+                name: p.name().as_str().to_owned(),
+                created_at: p.created_at().as_secs(),
+            })
+            .collect(),
+    }))
 }
 
 pub(crate) async fn post_create_environment(
@@ -87,6 +140,41 @@ pub(crate) async fn post_create_environment(
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn get_environments(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<EnvironmentListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let envs = list_environments(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        ProjectId::from_uuid(project_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(EnvironmentListResponse {
+        environments: envs
+            .into_iter()
+            .map(|e| EnvironmentDto {
+                id: e.id().as_uuid(),
+                project_id: e.project_id().as_uuid(),
+                name: e.name().as_str().to_owned(),
+                created_at: e.created_at().as_secs(),
+            })
+            .collect(),
+    }))
 }
 
 pub(crate) async fn post_publish_secret(
@@ -127,6 +215,79 @@ pub(crate) async fn post_publish_secret(
     Ok(Json(PublishSecretVersionResponse {
         secret_id: secret_id.as_uuid(),
         version,
+    }))
+}
+
+pub(crate) async fn get_environment_secrets(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(env_id): Path<Uuid>,
+) -> Result<Json<SecretListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let secrets = list_environment_secrets(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        EnvironmentId::from_uuid(env_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(SecretListResponse {
+        secrets: secrets
+            .into_iter()
+            .map(|s| SecretSummaryDto {
+                secret_id: s.id().as_uuid(),
+                environment_id: s.environment_id().as_uuid(),
+                name: s.name().as_str().to_owned(),
+                current_version: s.current_version(),
+                latest_version: s.latest_version(),
+                updated_at: s.updated_at().as_secs(),
+            })
+            .collect(),
+    }))
+}
+
+pub(crate) async fn get_secret_versions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(secret_id): Path<Uuid>,
+) -> Result<Json<SecretVersionListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let versions = list_secret_versions(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        InfraSecretId::from_uuid(secret_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(SecretVersionListResponse {
+        versions: versions
+            .into_iter()
+            .map(|v| SecretVersionDto {
+                secret_id: v.secret_id().as_uuid(),
+                version: v.version(),
+                envelope: Envelope::new(v.envelope().as_bytes().to_vec()),
+                wrapped_version_key: Envelope::new(v.wrapped_version_key().as_bytes().to_vec()),
+                created_at: v.created_at().as_secs(),
+            })
+            .collect(),
     }))
 }
 
@@ -188,12 +349,225 @@ pub(crate) async fn post_set_rotation(
     Ok(Json(id.as_uuid()))
 }
 
-/// Machine-identity bearer endpoint returning encrypted environment secrets.
+pub(crate) async fn post_environment_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(env_id): Path<Uuid>,
+    ApiJson(req): ApiJson<EnvironmentAccessRequest>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    set_environment_access(
+        &**sec_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        EnvironmentId::from_uuid(env_id),
+        AccountId::from_uuid(req.account_id),
+        req.can_read,
+        req.can_write,
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_environment_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((env_id, account_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    revoke_environment_access(
+        &**sec_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        EnvironmentId::from_uuid(env_id),
+        AccountId::from_uuid(account_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn get_environment_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(env_id): Path<Uuid>,
+) -> Result<Json<EnvironmentAccessListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let grants = list_environment_access(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        EnvironmentId::from_uuid(env_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(EnvironmentAccessListResponse {
+        grants: grants
+            .into_iter()
+            .map(|g| EnvironmentAccessDto {
+                environment_id: g.environment_id.as_uuid(),
+                account_id: g.account_id.as_uuid(),
+                can_read: g.can_read,
+                can_write: g.can_write,
+                granted_at: g.granted_at.as_secs(),
+                revoked_at: g.revoked_at.map(|t| t.as_secs()),
+            })
+            .collect(),
+    }))
+}
+
+pub(crate) async fn post_machine_grant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(env_id): Path<Uuid>,
+    ApiJson(req): ApiJson<GrantMachineEnvironmentRequest>,
+) -> Result<Json<Uuid>, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let verifier = state
+        .grant_verifier
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let keys = {
+        let mut uow = state
+            .uow_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        uow.get_account_keys(auth.session.account_id())
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?
+    };
+    let id = grant_machine_environment(
+        &**sec_factory,
+        &*state.uow_factory,
+        &**org_factory,
+        &**verifier,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        &keys.signing_public_key,
+        MachineIdentityId::from_uuid(req.machine_identity_id),
+        EnvironmentId::from_uuid(env_id),
+        req.payload.into_bytes(),
+        *req.signature.as_bytes(),
+        Seconds::from_secs(req.ttl_seconds),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn delete_machine_grant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((env_id, machine_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    revoke_machine_environment(
+        &**sec_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        MachineIdentityId::from_uuid(machine_id),
+        EnvironmentId::from_uuid(env_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn get_machine_grants(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(env_id): Path<Uuid>,
+) -> Result<Json<MachineEnvironmentGrantListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let sec_factory = state
+        .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let grants = list_machine_environment_grants(
+        &**sec_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        EnvironmentId::from_uuid(env_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(MachineEnvironmentGrantListResponse {
+        grants: grants
+            .into_iter()
+            .map(|g| MachineEnvironmentGrantDto {
+                id: g.id().as_uuid(),
+                machine_identity_id: g.machine_identity_id().as_uuid(),
+                environment_id: g.environment_id().as_uuid(),
+                signer_account_id: g.signer_account_id().as_uuid(),
+                payload: kagivault_protocol::GrantPayload::new(g.payload().as_bytes().to_vec()),
+                signature: kagivault_protocol::Signature::new(*g.signature()),
+                expires_at: g.expires_at().as_secs(),
+                revoked_at: g.revoked_at().map(|t| t.as_secs()),
+            })
+            .collect(),
+    }))
+}
+
+/// Machine-identity bearer endpoint returning the signed grant and encrypted secrets.
 pub(crate) async fn get_machine_environment_secrets(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(env_id): Path<Uuid>,
-) -> Result<Json<Vec<EncryptedSecretDto>>, Response> {
+) -> Result<Json<MachineEnvironmentResponse>, Response> {
     let (raw_token, is_cookie) = extract_token(&headers)
         .ok_or_else(|| map_app_err(&state, ApplicationError::Unauthorized))?;
     if is_cookie {
@@ -229,10 +603,25 @@ pub(crate) async fn get_machine_environment_secrets(
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
-
-    let dtos = pairs
+    let first = pairs
+        .first()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?;
+    let grant = first.2.clone();
+    let signer = grant.signer_account_id();
+    let signer_signing_key = {
+        let mut uow = state
+            .uow_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        uow.get_account_keys(signer)
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .map(|k| k.signing_public_key)
+    };
+    let secrets = pairs
         .into_iter()
-        .map(|(s, v, _g)| EncryptedSecretDto {
+        .map(|(s, v, _)| EncryptedSecretDto {
             secret_id: s.id().as_uuid(),
             name: s.name().as_str().to_owned(),
             version: v.version(),
@@ -240,5 +629,15 @@ pub(crate) async fn get_machine_environment_secrets(
             wrapped_version_key: Envelope::new(v.wrapped_version_key().as_bytes().to_vec()),
         })
         .collect();
-    Ok(Json(dtos))
+    Ok(Json(MachineEnvironmentResponse {
+        grant_id: grant.id().as_uuid(),
+        signer_account_id: signer.as_uuid(),
+        signer_signing_public_key: signer_signing_key.map(kagivault_protocol::PublicKey::new),
+        payload: kagivault_protocol::GrantPayload::new(grant.payload().as_bytes().to_vec()),
+        signature: kagivault_protocol::Signature::new(*grant.signature()),
+        secrets,
+    }))
 }
+
+#[allow(dead_code)]
+fn _keep(_: Cursor) {}
