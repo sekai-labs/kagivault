@@ -1,10 +1,22 @@
 # NOTICE
 
-Kagivault is licensed under the Apache License, Version 2.0 (`Apache-2.0`).
-The license text is in `LICENSE`. The software is provided without warranties
-or conditions of any kind, express or implied, including without limitation
-any warranty of title, non-infringement, merchantability, or fitness for a
-particular purpose.
+Kagivault is licensed under the GNU Affero General Public License, version 3
+only (`AGPL-3.0-only`). The official license text is in `LICENSE`. The software
+is provided without warranties or conditions of any kind, express or implied,
+including without limitation any warranty of title, non-infringement,
+merchantability, or fitness for a particular purpose.
+
+Copyright (C) 2026 the Kagivault authors and contributors.
+
+## Source code for network users
+
+The source code for this deployment is published at:
+
+- https://codeberg.org/sekai-labs/kagivault
+
+Every rendered web shell links to this repository. Operators who modify the
+software and make it available over a network must offer the corresponding
+modified source to those users as required by AGPL section 13.
 
 ## Upstream behavioral reference
 
