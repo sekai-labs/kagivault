@@ -121,6 +121,7 @@
             <label for="kv-2fa-method" class="kv-label">Verification method</label>
             <select id="kv-2fa-method" class="kv-select">
               <option value="totp">Authenticator code</option>
+              <option value="email">Email code</option>
               <option value="recovery_code">Recovery code</option>
             </select>
           </div>
@@ -131,6 +132,7 @@
           </div>
           <div class="kv-auth-actions">
             <button id="kv-2fa-verify" class="kv-btn kv-btn-primary flex-1" type="submit">Verify</button>
+            <button id="kv-2fa-send-email" class="kv-btn kv-btn-secondary hidden" type="button">Send email code</button>
             <button id="kv-2fa-cancel" class="kv-btn kv-btn-secondary" type="button">Cancel</button>
           </div>
         </form>

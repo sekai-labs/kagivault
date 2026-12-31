@@ -18,8 +18,9 @@ use axum::middleware;
 use axum::response::Redirect;
 use axum::routing::{delete, get, post};
 use kagivault_application::ports::{
-    BlobStorePort, Clock, CollectionRekeyHook, Entropy, EnvelopeValidatorPort, FactorCipherPort,
-    GrantVerifierPort, IdGenerator, IdentityUnitOfWorkFactory, MailerPort, OpaqueServerPort,
+    BlobStorePort, CertificateUnitOfWorkFactory, Clock, CollectionRekeyHook, Entropy,
+    EnvelopeValidatorPort, FactorCipherPort, GrantVerifierPort, IdGenerator,
+    IdentityUnitOfWorkFactory, KeyBundleVerifierPort, MailerPort, OpaqueServerPort,
     OrganizationUnitOfWorkFactory, RateLimiterPort, SecretsUnitOfWorkFactory, TokenHasher,
     VaultUnitOfWorkFactory,
 };
@@ -59,6 +60,8 @@ pub struct AppState {
     pub envelope_validator: Option<Arc<dyn EnvelopeValidatorPort>>,
     pub blob_store: Option<Arc<dyn BlobStorePort>>,
     pub secrets_factory: Option<Arc<dyn SecretsUnitOfWorkFactory>>,
+    pub cert_factory: Option<Arc<dyn CertificateUnitOfWorkFactory>>,
+    pub key_verifier: Option<Arc<dyn KeyBundleVerifierPort>>,
     pending_registrations: Arc<Mutex<HashMap<String, PendingRegistration>>>,
     pending_logins: Arc<Mutex<HashMap<String, PendingHandshake>>>,
 }
@@ -111,6 +114,8 @@ impl AppState {
             envelope_validator: None,
             blob_store: None,
             secrets_factory: None,
+            cert_factory: None,
+            key_verifier: None,
             pending_registrations: Arc::new(Mutex::new(HashMap::new())),
             pending_logins: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -148,6 +153,23 @@ impl AppState {
     #[must_use]
     pub fn with_secrets(mut self, secrets_factory: Arc<dyn SecretsUnitOfWorkFactory>) -> Self {
         self.secrets_factory = Some(secrets_factory);
+        self
+    }
+
+    /// Attaches the certificate inventory store.
+    #[must_use]
+    pub fn with_certificates(
+        mut self,
+        cert_factory: Arc<dyn CertificateUnitOfWorkFactory>,
+    ) -> Self {
+        self.cert_factory = Some(cert_factory);
+        self
+    }
+
+    /// Attaches the account public key bundle verifier.
+    #[must_use]
+    pub fn with_key_verifier(mut self, verifier: Arc<dyn KeyBundleVerifierPort>) -> Self {
+        self.key_verifier = Some(verifier);
         self
     }
 }

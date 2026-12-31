@@ -8,6 +8,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kagivault_adapters_http::{AppState, router};
 use kagivault_application::identity::verify_email;
+use kagivault_application::ports::KeyBundleVerifierPort;
 use kagivault_application::ports::{
     Clock, CryptoPortError, Entropy, EntropyError, FactorCipherPort, IdGenerator, MailerError,
     MailerPort, OpaqueLoginStart, OpaqueServerPort, RateLimiterPort, StoreError, TokenHasher,
@@ -126,6 +127,18 @@ impl RateLimiterPort for AllowAllLimiter {
     }
 }
 
+struct AllowKeyVerifier;
+impl KeyBundleVerifierPort for AllowKeyVerifier {
+    fn verify_key_bundle(
+        &self,
+        _: &[u8; 32],
+        _: &[u8; 32],
+        _: &[u8; 64],
+    ) -> Result<(), CryptoPortError> {
+        Ok(())
+    }
+}
+
 fn test_state(store: Arc<MemoryIdentityStore>) -> AppState {
     AppState::new(
         store,
@@ -142,6 +155,7 @@ fn test_state(store: Arc<MemoryIdentityStore>) -> AppState {
         false,
         SessionPolicy::new(Seconds::from_secs(300), Seconds::from_secs(3600)).unwrap(),
     )
+    .with_key_verifier(Arc::new(AllowKeyVerifier))
 }
 
 async fn body_json(resp: axum::response::Response) -> Value {

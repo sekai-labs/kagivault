@@ -1,30 +1,38 @@
 //! Axum `/api/v1/auth/*`, session, 2FA, recovery, and SSO handlers.
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use kagivault_application::ApplicationError;
 use kagivault_application::identity::{
-    enroll_recovery_codes, enroll_totp_factor, issue_email_verification_token, login_finish,
-    login_start, recovery_login_start, refresh_session, register_finish_with_salt, register_start,
-    revoke_session, use_recovery, verify_email_with_token, verify_enrollment, verify_second_factor,
+    create_machine_identity, enroll_email_factor, enroll_recovery_codes, enroll_totp_factor,
+    issue_email_verification_token, issue_machine_token, list_machine_identities, login_finish,
+    login_start, recovery_login_start, refresh_session, register_finish_with_key_bundle,
+    register_start, remove_two_factor, revoke_machine_identity, revoke_machine_token,
+    revoke_session, send_email_factor_code, use_recovery, verify_email_with_token,
+    verify_enrollment, verify_second_factor,
 };
 use kagivault_application::ports::FactorCipherPort;
 use kagivault_domain::AccountStatus;
 use kagivault_domain::{
-    DeviceId, DeviceName, DisplayName, Email, Seconds, SessionId, SessionState, TwoFactorMethod,
+    DeviceId, DeviceName, DisplayName, Email, MachineIdentityId, OrganizationId, Seconds,
+    SessionId, SessionState, TokenScope, TwoFactorMethod,
 };
 use kagivault_protocol::ErrorCode;
 use kagivault_protocol::auth::{
     EmailVerificationRequest, KDF_PROFILE_V1, KdfProfile, LoginFinishRequest, LoginStartRequest,
-    LoginStartResponse, RecoveryFinishRequest, RecoveryStartRequest, RegistrationFinishRequest,
+    LoginStartResponse, MachineIdentityCreateRequest, MachineIdentityDto,
+    MachineIdentityListResponse, MachineTokenIssueRequest, MachineTokenIssueResponse,
+    RecoveryFinishRequest, RecoveryStartRequest, RegistrationFinishRequest,
     RegistrationFinishResponse, RegistrationStartRequest, RegistrationStartResponse,
     ResendVerificationRequest, SessionInfoResponse, SessionListResponse, SessionRefreshResponse,
     SessionRevokeRequest, SessionSummary, SsoCallbackRequest, SsoStartResponse,
-    TwoFactorEnrollResponse, TwoFactorEnrollStartRequest, TwoFactorMethodDto,
-    TwoFactorStatusResponse, TwoFactorVerifyRequest,
+    TwoFactorEmailSendRequest, TwoFactorEnrollResponse, TwoFactorEnrollStartRequest,
+    TwoFactorMethodDto, TwoFactorRemoveRequest, TwoFactorStatusResponse, TwoFactorVerifyRequest,
 };
 use kagivault_protocol::{
     CRYPTO_SUITE, OpaqueMessage, PROTOCOL_VERSION, Salt, SecretString, VersionResponse,
@@ -37,6 +45,7 @@ use crate::auth::{
 };
 use crate::handshake::{self, PendingHandshake, PendingRegistration};
 use crate::json::ApiJson;
+use uuid::Uuid;
 
 fn factor_key_version(state: &AppState) -> u32 {
     let _ = state;
@@ -147,13 +156,17 @@ pub(crate) async fn post_register_finish(
         .and_then(|v| v.to_str().ok())
         .map(str::as_bytes);
 
-    let id = register_finish_with_salt(
+    let verifier = state
+        .key_verifier
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let id = register_finish_with_key_bundle(
         &*state.uow_factory,
         &*state.clock,
         &*state.ids,
         &*state.hasher,
         &*state.opaque,
-        &*state.mailer,
+        &**verifier,
         account_id,
         email.clone(),
         display_name,
@@ -161,6 +174,9 @@ pub(crate) async fn post_register_finish(
         invite_token,
         req.credential_record.as_bytes(),
         req.account_salt.map(|s| *s.as_bytes()),
+        *req.key_bundle.agreement_public_key.as_bytes(),
+        *req.key_bundle.signing_public_key.as_bytes(),
+        *req.key_bundle.signature.as_bytes(),
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
@@ -599,10 +615,252 @@ pub(crate) async fn post_two_factor_enroll(
                 recovery_codes: codes.into_iter().map(SecretString::new).collect(),
             }))
         }
-        TwoFactorMethodDto::Email | TwoFactorMethodDto::Webauthn => {
-            Err(map_app_err(&state, ApplicationError::Forbidden))
+        TwoFactorMethodDto::Email => {
+            enroll_email_factor(
+                &*state.uow_factory,
+                &*state.clock,
+                &*state.ids,
+                &*state.hasher,
+                &*state.factor_cipher,
+                &*state.entropy,
+                &*state.mailer,
+                account_id,
+                key_version,
+            )
+            .await
+            .map_err(|e| map_app_err(&state, e))?;
+            Ok(Json(TwoFactorEnrollResponse {
+                method: TwoFactorMethodDto::Email,
+                secret: None,
+                otpauth_uri: None,
+                recovery_codes: Vec::new(),
+            }))
         }
+        TwoFactorMethodDto::Webauthn => Err(map_app_err(&state, ApplicationError::Forbidden)),
     }
+}
+
+/// Sends a fresh email second-factor code for a pending login session.
+pub(crate) async fn post_two_factor_email_send(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<TwoFactorEmailSendRequest>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request_allow_pending(&state, &headers, true).await?;
+    if auth.session.state() != SessionState::PendingSecondFactor
+        || auth.session.id().as_uuid() != req.session_id
+    {
+        return Err(map_app_err(&state, ApplicationError::Forbidden));
+    }
+    send_email_factor_code(
+        &*state.uow_factory,
+        &*state.clock,
+        &*state.hasher,
+        &*state.factor_cipher,
+        &*state.entropy,
+        &*state.mailer,
+        auth.session.account_id(),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a second-factor enrollment and revokes existing sessions.
+pub(crate) async fn post_two_factor_remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<TwoFactorRemoveRequest>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    remove_two_factor(
+        &*state.uow_factory,
+        &*state.clock,
+        auth.session.account_id(),
+        map_two_factor_method(req.method),
+        false,
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn parse_scope(raw: &str, state: &AppState) -> Result<TokenScope, Response> {
+    match raw {
+        "read_secrets" => Ok(TokenScope::ReadSecrets),
+        "write_secrets" => Ok(TokenScope::WriteSecrets),
+        "manage_tokens" => Ok(TokenScope::ManageTokens),
+        _ => Err(api_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+            state.ids.next_uuid(),
+        )),
+    }
+}
+
+fn scope_name(scope: TokenScope) -> &'static str {
+    match scope {
+        TokenScope::ReadSecrets => "read_secrets",
+        TokenScope::WriteSecrets => "write_secrets",
+        TokenScope::ManageTokens => "manage_tokens",
+    }
+}
+
+fn machine_dto(machine: &kagivault_domain::MachineIdentity) -> MachineIdentityDto {
+    MachineIdentityDto {
+        id: machine.id().as_uuid(),
+        organization_id: machine.organization_id().as_uuid(),
+        name: machine.name().as_str().to_owned(),
+        scopes: machine
+            .scopes()
+            .iter()
+            .map(|s| scope_name(*s).to_owned())
+            .collect(),
+        has_token: machine.token().is_some(),
+        token_expires_at: machine.token().map(|t| t.expires_at().as_secs()),
+        last_used_at: machine.last_used_at().map(|t| t.as_secs()),
+        revoked_at: machine.revoked_at().map(|t| t.as_secs()),
+        agreement_public_key: machine
+            .agreement_public_key()
+            .map(kagivault_protocol::PublicKey::new),
+        signing_public_key: machine
+            .signing_public_key()
+            .map(kagivault_protocol::PublicKey::new),
+    }
+}
+
+pub(crate) async fn post_create_machine(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    ApiJson(req): ApiJson<MachineIdentityCreateRequest>,
+) -> Result<Json<Uuid>, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    if req.organization_id != org_id {
+        return Err(map_app_err(&state, ApplicationError::NotFound));
+    }
+    let name = DisplayName::parse(&req.name)
+        .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
+    let mut scopes = Vec::with_capacity(req.scopes.len());
+    for raw in &req.scopes {
+        scopes.push(parse_scope(raw, &state)?);
+    }
+    let id = create_machine_identity(
+        &*state.uow_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        OrganizationId::from_uuid(org_id),
+        name,
+        scopes,
+        *req.agreement_public_key.as_bytes(),
+        *req.signing_public_key.as_bytes(),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn get_machines(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<MachineIdentityListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let machines = list_machine_identities(
+        &*state.uow_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        OrganizationId::from_uuid(org_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(MachineIdentityListResponse {
+        machines: machines.iter().map(machine_dto).collect(),
+    }))
+}
+
+pub(crate) async fn post_issue_machine_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(machine_id): Path<Uuid>,
+    ApiJson(req): ApiJson<MachineTokenIssueRequest>,
+) -> Result<Json<MachineTokenIssueResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let (raw, expires_at) = issue_machine_token(
+        &*state.uow_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.entropy,
+        &*state.hasher,
+        auth.session.account_id(),
+        MachineIdentityId::from_uuid(machine_id),
+        Seconds::from_secs(req.ttl_seconds),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(MachineTokenIssueResponse {
+        machine_id,
+        bearer_token: SecretString::new(STANDARD.encode(raw)),
+        expires_at: expires_at.as_secs(),
+    }))
+}
+
+pub(crate) async fn delete_machine_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(machine_id): Path<Uuid>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    revoke_machine_token(
+        &*state.uow_factory,
+        &**org_factory,
+        &*state.clock,
+        auth.session.account_id(),
+        MachineIdentityId::from_uuid(machine_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_machine(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(machine_id): Path<Uuid>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    revoke_machine_identity(
+        &*state.uow_factory,
+        &**org_factory,
+        &*state.clock,
+        auth.session.account_id(),
+        MachineIdentityId::from_uuid(machine_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn urlencode(input: &str) -> String {
