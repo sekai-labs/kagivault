@@ -10,8 +10,6 @@ pub enum OrganizationRole {
     Owner,
     /// Administrative management (members, groups, policies, invitations).
     Admin,
-    /// Legacy collection manager (compatibility only during migration).
-    Manager,
     /// Standard member with access only through explicit resource permissions.
     Member,
     /// Read-only member; management and writes are refused.
@@ -25,7 +23,6 @@ impl OrganizationRole {
         match self {
             Self::Owner => "owner",
             Self::Admin => "admin",
-            Self::Manager => "manager",
             Self::Member => "member",
             Self::Viewer => "viewer",
         }
