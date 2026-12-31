@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use kagivault_domain::{
-    AuditEvent, Environment, EnvironmentId, IdentityGrant, InfraSecret, InfraSecretId,
-    MachineIdentityId, Project, ProjectId, RotationSchedule, RotationScheduleId, SecretVersion,
+    AccountId, AuditEvent, Environment, EnvironmentAccessGrant, EnvironmentId, IdentityGrant,
+    InfraSecret, InfraSecretId, MachineIdentityId, OrganizationId, Project, ProjectId,
+    RotationSchedule, RotationScheduleId, SecretVersion,
 };
 
 use crate::StoreError;
@@ -19,6 +20,7 @@ struct SecretsState {
     secrets: BTreeMap<InfraSecretId, InfraSecret>,
     versions: BTreeMap<(InfraSecretId, u32), SecretVersion>,
     grants: BTreeMap<(MachineIdentityId, EnvironmentId), IdentityGrant>,
+    environment_access: BTreeMap<(EnvironmentId, AccountId), EnvironmentAccessGrant>,
     schedules: BTreeMap<RotationScheduleId, RotationSchedule>,
 }
 
@@ -145,6 +147,112 @@ impl SecretsUnitOfWork for MemorySecretsUow {
             grant.clone(),
         );
         Ok(())
+    }
+    async fn list_identity_grants_for_environment(
+        &mut self,
+        environment_id: EnvironmentId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        Ok(self
+            .state
+            .grants
+            .values()
+            .filter(|g| g.environment_id() == environment_id)
+            .cloned()
+            .collect())
+    }
+    async fn list_identity_grants_for_machine(
+        &mut self,
+        machine_identity_id: MachineIdentityId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        Ok(self
+            .state
+            .grants
+            .values()
+            .filter(|g| g.machine_identity_id() == machine_identity_id)
+            .cloned()
+            .collect())
+    }
+    async fn list_projects_by_org(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<Project>, StoreError> {
+        Ok(self
+            .state
+            .projects
+            .values()
+            .filter(|p| p.organization_id() == org_id)
+            .cloned()
+            .collect())
+    }
+    async fn list_environments_by_project(
+        &mut self,
+        project_id: ProjectId,
+    ) -> Result<Vec<Environment>, StoreError> {
+        Ok(self
+            .state
+            .environments
+            .values()
+            .filter(|e| e.project_id() == project_id)
+            .cloned()
+            .collect())
+    }
+    async fn list_secret_versions(
+        &mut self,
+        secret_id: InfraSecretId,
+    ) -> Result<Vec<SecretVersion>, StoreError> {
+        let mut versions: Vec<SecretVersion> = self
+            .state
+            .versions
+            .values()
+            .filter(|v| v.secret_id() == secret_id)
+            .cloned()
+            .collect();
+        versions.sort_by_key(SecretVersion::version);
+        Ok(versions)
+    }
+    async fn get_environment_access(
+        &mut self,
+        environment_id: EnvironmentId,
+        account_id: AccountId,
+    ) -> Result<Option<EnvironmentAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .environment_access
+            .get(&(environment_id, account_id))
+            .copied())
+    }
+    async fn put_environment_access(
+        &mut self,
+        grant: &EnvironmentAccessGrant,
+    ) -> Result<(), StoreError> {
+        self.state
+            .environment_access
+            .insert((grant.environment_id, grant.account_id), *grant);
+        Ok(())
+    }
+    async fn list_environment_access_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .environment_access
+            .values()
+            .filter(|g| g.account_id == account_id)
+            .copied()
+            .collect())
+    }
+    async fn list_environment_access_for_environment(
+        &mut self,
+        environment_id: EnvironmentId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .environment_access
+            .values()
+            .filter(|g| g.environment_id == environment_id)
+            .copied()
+            .collect())
     }
     async fn put_rotation_schedule(
         &mut self,

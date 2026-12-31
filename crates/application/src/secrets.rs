@@ -252,6 +252,56 @@ pub async fn rollback_secret(
     Ok(())
 }
 
+/// Lists projects in an organization.
+pub async fn list_projects(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<Project>, ApplicationError> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_projects_by_org(org_id).await?)
+}
+
+/// Lists environments in a project.
+pub async fn list_environments(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    project_id: ProjectId,
+) -> Result<Vec<Environment>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    let (_project, org_id) = org_of_project(&mut *uow, project_id).await?;
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_environments_by_project(project_id).await?)
+}
+
+/// Lists the current encrypted secret pointers in an environment.
+pub async fn list_environment_secrets(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    environment_id: EnvironmentId,
+) -> Result<Vec<InfraSecret>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_environment(&mut *uow, org_factory, principal, environment_id, false).await?;
+    Ok(uow.list_secrets(environment_id).await?)
+}
+
+/// Lists immutable encrypted versions of a secret.
+pub async fn list_secret_versions(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    secret_id: InfraSecretId,
+) -> Result<Vec<SecretVersion>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    let (_secret, env_id, _org) = org_of_secret(&mut *uow, secret_id).await?;
+    authorize_environment(&mut *uow, org_factory, principal, env_id, false).await?;
+    Ok(uow.list_secret_versions(secret_id).await?)
+}
+
 /// Grants or updates a member's permission on an environment.
 #[allow(clippy::too_many_arguments)]
 pub async fn set_environment_access(
