@@ -12,6 +12,7 @@ use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use time::{OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
+pub mod certificate;
 pub mod identity;
 pub mod org;
 pub mod secrets;
