@@ -1,0 +1,1 @@
+//! Kagivault certificate agent.
