@@ -231,6 +231,14 @@ pub fn router(state: AppState) -> Router {
             post(handlers::identity::post_two_factor_enroll_verify),
         )
         .route(
+            "/auth/2fa/email/send",
+            post(handlers::identity::post_two_factor_email_send),
+        )
+        .route(
+            "/auth/2fa/remove",
+            post(handlers::identity::post_two_factor_remove),
+        )
+        .route(
             "/auth/recovery/start",
             post(handlers::identity::post_recovery_start),
         )
@@ -243,10 +251,17 @@ pub fn router(state: AppState) -> Router {
             "/auth/sso/callback",
             post(handlers::identity::post_sso_callback),
         )
-        .route("/orgs", post(handlers::org::post_create_org))
+        .route(
+            "/orgs",
+            post(handlers::org::post_create_org).get(handlers::org::get_orgs),
+        )
+        .route(
+            "/orgs/{org_id}/members",
+            get(handlers::org::get_org_members),
+        )
         .route(
             "/orgs/{org_id}/invitations",
-            post(handlers::org::post_invite_member),
+            post(handlers::org::post_invite_member).get(handlers::org::get_org_invitations),
         )
         .route(
             "/orgs/invitations/accept",
@@ -254,7 +269,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/orgs/{org_id}/groups",
-            post(handlers::org::post_create_group),
+            post(handlers::org::post_create_group).get(handlers::org::get_org_groups),
         )
         .route(
             "/orgs/{org_id}/groups/{group_id}/members",
@@ -262,7 +277,36 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/orgs/{org_id}/policies",
-            post(handlers::org::post_set_org_policy),
+            post(handlers::org::post_set_org_policy).get(handlers::org::get_org_policies),
+        )
+        .route(
+            "/orgs/{org_id}/collections",
+            get(handlers::vault::get_org_collections),
+        )
+        .route(
+            "/orgs/{org_id}/certificates",
+            post(handlers::org::post_add_certificate).get(handlers::org::get_certificates),
+        )
+        .route(
+            "/orgs/{org_id}/certificates/alerts",
+            get(handlers::org::get_certificate_alerts),
+        )
+        .route(
+            "/orgs/{org_id}/certificates/{cert_id}",
+            delete(handlers::org::delete_certificate),
+        )
+        .route(
+            "/orgs/{org_id}/machines",
+            post(handlers::identity::post_create_machine).get(handlers::identity::get_machines),
+        )
+        .route(
+            "/machines/{machine_id}/tokens",
+            post(handlers::identity::post_issue_machine_token)
+                .delete(handlers::identity::delete_machine_token),
+        )
+        .route(
+            "/machines/{machine_id}",
+            delete(handlers::identity::delete_machine),
         )
         .route(
             "/orgs/{org_id}/offboard",
@@ -273,6 +317,20 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/collections",
             post(handlers::vault::post_create_collection),
+        )
+        .route(
+            "/collections/{collection_id}/access",
+            post(handlers::vault::post_collection_access)
+                .get(handlers::vault::get_collection_access),
+        )
+        .route(
+            "/collections/{collection_id}/access/{account_id}",
+            delete(handlers::vault::delete_collection_access),
+        )
+        .route(
+            "/collections/{collection_id}/grants",
+            post(handlers::vault::post_upload_collection_grant)
+                .get(handlers::vault::get_collection_grants),
         )
         .route("/items", post(handlers::vault::post_create_item))
         .route("/items/{item_id}", post(handlers::vault::post_update_item))
@@ -285,20 +343,46 @@ pub fn router(state: AppState) -> Router {
             "/attachments/{att_id}/chunks",
             post(handlers::vault::post_upload_chunk),
         )
-        .route("/travel-mode", post(handlers::vault::post_travel_mode))
+        .route(
+            "/travel-mode",
+            post(handlers::vault::post_travel_mode).get(handlers::vault::get_travel_mode),
+        )
         .route("/sync", get(handlers::vault::get_sync))
         .route("/sync/events", get(handlers::vault::get_sync_events))
         .route(
             "/secrets/projects",
-            post(handlers::secrets::post_create_project),
+            post(handlers::secrets::post_create_project).get(handlers::secrets::get_projects),
         )
         .route(
             "/secrets/projects/{project_id}/environments",
-            post(handlers::secrets::post_create_environment),
+            post(handlers::secrets::post_create_environment)
+                .get(handlers::secrets::get_environments),
         )
         .route(
             "/secrets/environments/{env_id}/items",
-            post(handlers::secrets::post_publish_secret),
+            post(handlers::secrets::post_publish_secret)
+                .get(handlers::secrets::get_environment_secrets),
+        )
+        .route(
+            "/secrets/environments/{env_id}/access",
+            post(handlers::secrets::post_environment_access)
+                .get(handlers::secrets::get_environment_access),
+        )
+        .route(
+            "/secrets/environments/{env_id}/access/{account_id}",
+            delete(handlers::secrets::delete_environment_access),
+        )
+        .route(
+            "/secrets/environments/{env_id}/grants",
+            post(handlers::secrets::post_machine_grant).get(handlers::secrets::get_machine_grants),
+        )
+        .route(
+            "/secrets/environments/{env_id}/grants/{machine_id}",
+            delete(handlers::secrets::delete_machine_grant),
+        )
+        .route(
+            "/secrets/items/{secret_id}/versions",
+            get(handlers::secrets::get_secret_versions),
         )
         .route(
             "/secrets/items/{secret_id}/rollback",

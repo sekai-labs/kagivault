@@ -1,5 +1,7 @@
 //! Axum `/api/v1/vault/*`, sync, and SSE handlers.
 
+use std::convert::Infallible;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -7,24 +9,30 @@ use axum::response::Response;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use kagivault_application::ApplicationError;
 use kagivault_application::vault::{
-    create_collection, create_item, create_personal_vault, delete_item, set_travel_mode,
-    start_attachment_upload, sync_vault, update_item, upload_attachment_chunk,
+    create_collection, create_item, create_personal_vault, delete_item,
+    get_travel_mode as load_travel_mode, list_collection_access, list_key_grants,
+    list_org_collections, revoke_collection_access, set_collection_access, set_travel_mode,
+    start_attachment_upload, sync_vault, update_item, upload_attachment_chunk, upload_key_grant,
 };
-use kagivault_domain::{AttachmentId, CollectionId, ItemId, ItemScope, OrganizationId, VaultId};
+use kagivault_domain::{
+    AccountId, AttachmentId, CollectionId, ItemId, ItemScope, OrganizationId, VaultId,
+};
 use kagivault_protocol::vault::{
-    CreateCollectionRequest, CreateItemRequest, CreatePersonalVaultRequest, StartAttachmentRequest,
-    TravelModeRequest, UpdateItemRequest, UploadAttachmentChunkRequest,
+    CollectionAccessDto, CollectionAccessListResponse, CollectionDto, CollectionListResponse,
+    CreateCollectionAccessRequest, CreateCollectionRequest, CreateItemRequest,
+    CreatePersonalVaultRequest, KeyGrantDto, KeyGrantListResponse, StartAttachmentRequest,
+    TravelModeRequest, TravelModeResponse, UpdateItemRequest, UploadAttachmentChunkRequest,
+    UploadCollectionGrantRequest,
 };
 use kagivault_protocol::{
-    CollectionRecord, Cursor, Envelope, ItemRecord, SyncResponse, Tombstone, VaultRecord,
+    CollectionRecord, Cursor, Envelope, GrantPayload, ItemRecord, Signature, SyncResponse,
+    Tombstone, VaultRecord,
 };
-
-use crate::json::ApiJson;
-use std::convert::Infallible;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{authenticate_request, map_app_err};
+use crate::json::ApiJson;
 
 pub(crate) async fn post_create_vault(
     State(state): State<AppState>,
@@ -77,6 +85,242 @@ pub(crate) async fn post_create_collection(
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn get_org_collections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<CollectionListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let cols = list_org_collections(
+        &**vault_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        OrganizationId::from_uuid(org_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(CollectionListResponse {
+        collections: cols
+            .into_iter()
+            .map(|c| CollectionDto {
+                id: c.id().as_uuid(),
+                organization_id: c.organization_id().as_uuid(),
+                encrypted_metadata: Envelope::new(c.encrypted_metadata().as_bytes().to_vec()),
+                current_key_version: c.current_key_version(),
+                travel_safe: c.is_travel_safe(),
+                created_at: c.created_at().as_secs(),
+            })
+            .collect(),
+    }))
+}
+
+pub(crate) async fn post_collection_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(collection_id): Path<Uuid>,
+    ApiJson(req): ApiJson<CreateCollectionAccessRequest>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    set_collection_access(
+        &**vault_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        CollectionId::from_uuid(collection_id),
+        AccountId::from_uuid(req.account_id),
+        req.can_write,
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn delete_collection_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((collection_id, account_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    revoke_collection_access(
+        &**vault_factory,
+        &**org_factory,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        CollectionId::from_uuid(collection_id),
+        AccountId::from_uuid(account_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn get_collection_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(collection_id): Path<Uuid>,
+) -> Result<Json<CollectionAccessListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let grants = list_collection_access(
+        &**vault_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        CollectionId::from_uuid(collection_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(CollectionAccessListResponse {
+        grants: grants
+            .into_iter()
+            .map(|g| CollectionAccessDto {
+                organization_id: g.organization_id.as_uuid(),
+                collection_id: g.collection_id.as_uuid(),
+                account_id: g.account_id.as_uuid(),
+                can_write: g.can_write,
+                granted_at: g.granted_at.as_secs(),
+                revoked_at: g.revoked_at.map(|t| t.as_secs()),
+            })
+            .collect(),
+    }))
+}
+
+pub(crate) async fn post_upload_collection_grant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(collection_id): Path<Uuid>,
+    ApiJson(req): ApiJson<UploadCollectionGrantRequest>,
+) -> Result<Json<Uuid>, Response> {
+    let auth = authenticate_request(&state, &headers, true).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let verifier = state
+        .grant_verifier
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    // Resolve the collection organization inside the use case via list; read
+    // from org collection metadata requires knowing org, so use the grantor's
+    // stored signing key first and let the use case verify org/collection.
+    let signer_keys = {
+        let mut uow = state
+            .uow_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        uow.get_account_keys(auth.session.account_id())
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?
+    };
+    let collection = {
+        let mut uow = vault_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        uow.get_collection(CollectionId::from_uuid(collection_id))
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?
+    };
+    let id = upload_key_grant(
+        &**vault_factory,
+        &**org_factory,
+        &**verifier,
+        &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
+        &signer_keys.signing_public_key,
+        collection.organization_id(),
+        CollectionId::from_uuid(collection_id),
+        AccountId::from_uuid(req.recipient_account_id),
+        req.key_version,
+        req.payload.into_bytes(),
+        *req.signature.as_bytes(),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(id.as_uuid()))
+}
+
+pub(crate) async fn get_collection_grants(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(collection_id): Path<Uuid>,
+) -> Result<Json<KeyGrantListResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let grants = list_key_grants(
+        &**vault_factory,
+        &**org_factory,
+        auth.session.account_id(),
+        CollectionId::from_uuid(collection_id),
+    )
+    .await
+    .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(KeyGrantListResponse {
+        grants: grants
+            .into_iter()
+            .map(|g| KeyGrantDto {
+                id: g.id().as_uuid(),
+                organization_id: g.organization_id().as_uuid(),
+                collection_id: g.collection_id().as_uuid(),
+                recipient_account_id: g.recipient_account_id().as_uuid(),
+                grantor_account_id: g.grantor_account_id().as_uuid(),
+                key_version: g.key_version(),
+                payload: GrantPayload::new(g.payload().as_bytes().to_vec()),
+                signature: Signature::new(*g.signature()),
+                created_at: g.created_at().as_secs(),
+                revoked_at: g.revoked_at().map(|t| t.as_secs()),
+            })
+            .collect(),
+    }))
 }
 
 pub(crate) async fn post_create_item(
@@ -218,6 +462,25 @@ pub(crate) async fn post_travel_mode(
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn get_travel_mode(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<TravelModeResponse>, Response> {
+    let auth = authenticate_request(&state, &headers, false).await?;
+    let vault_factory = state
+        .vault_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let mode = load_travel_mode(&**vault_factory, auth.session.account_id())
+        .await
+        .map_err(|e| map_app_err(&state, e))?;
+    Ok(Json(TravelModeResponse {
+        enabled: mode.enabled,
+        client_purge_acknowledged_at: mode.client_purge_acknowledged_at.map(|t| t.as_secs()),
+        updated_at: mode.updated_at.as_secs(),
+    }))
 }
 
 pub(crate) async fn get_sync(

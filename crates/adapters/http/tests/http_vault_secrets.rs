@@ -13,12 +13,14 @@ use kagivault_application::identity::{
     login_finish, login_start, register_finish, register_start, verify_email,
 };
 use kagivault_application::ports::{
-    BlobStorePort, Clock, CryptoPortError, Entropy, EntropyError, EnvelopeValidatorPort,
-    FactorCipherPort, GrantVerifierPort, IdGenerator, IdentityUnitOfWorkFactory, MailerError,
-    MailerPort, OpaqueLoginStart, OpaqueServerPort, RateLimiterPort, SecretsUnitOfWorkFactory,
-    StoreError, TokenHasher,
+    BlobStorePort, Clock, CollectionRekeyHook, CryptoPortError, Entropy, EntropyError,
+    EnvelopeValidatorPort, FactorCipherPort, GrantVerifierPort, IdGenerator,
+    IdentityUnitOfWorkFactory, MailerError, MailerPort, OpaqueLoginStart, OpaqueServerPort,
+    RateLimiterPort, SecretsUnitOfWorkFactory, StoreError, TokenHasher,
 };
-use kagivault_application::testing::{MemoryIdentityStore, MemorySecretsStore, MemoryVaultStore};
+use kagivault_application::testing::{
+    MemoryIdentityStore, MemoryOrgStore, MemorySecretsStore, MemoryVaultStore,
+};
 use kagivault_domain::{
     AccountId, Device, DeviceId, DeviceKind, DeviceName, DisplayName, Email, EnvironmentId,
     IdentityGrant, IdentityGrantId, MachineIdentity, MachineIdentityId, OpaqueRecord,
@@ -119,6 +121,18 @@ impl MailerPort for SinkMailer {
     }
     async fn send_security_notice(&self, _: &str, _: &str) -> Result<(), MailerError> {
         Ok(())
+    }
+}
+
+struct AllowRekeyHook;
+#[async_trait]
+impl CollectionRekeyHook for AllowRekeyHook {
+    async fn remaining_grant_holders(
+        &self,
+        _: OrganizationId,
+        _: AccountId,
+    ) -> Result<usize, StoreError> {
+        Ok(1)
     }
 }
 
@@ -270,6 +284,7 @@ async fn json_req(
 #[tokio::test]
 async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
     let id_store = Arc::new(MemoryIdentityStore::new());
+    let org_store = Arc::new(MemoryOrgStore::new());
     let vault_store = Arc::new(MemoryVaultStore::new());
     let sec_store = Arc::new(MemorySecretsStore::new());
     let clock = FixedClock(Timestamp::from_secs(10_000));
@@ -278,7 +293,7 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
     let hasher = TestHasher;
     let opaque = TestOpaque;
 
-    let (_acct1, tok1) = seed_user(
+    let (acct1, tok1) = seed_user(
         &id_store,
         &clock,
         &ids,
@@ -299,7 +314,15 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
     )
     .await;
 
-    let org_id = OrganizationId::from_uuid(ids.next_uuid());
+    let org_id = kagivault_application::organization::create_organization(
+        &*org_store,
+        &clock,
+        &ids,
+        acct1,
+        DisplayName::parse("Acme").unwrap(),
+    )
+    .await
+    .unwrap();
     let machine_id = MachineIdentityId::from_uuid(ids.next_uuid());
     let grant_id = IdentityGrantId::from_uuid(ids.next_uuid());
 
@@ -318,6 +341,7 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
         false,
         SessionPolicy::new(Seconds::from_secs(300), Seconds::from_secs(3600)).unwrap(),
     )
+    .with_organization(org_store.clone(), Arc::new(AllowRekeyHook))
     .with_vault(
         vault_store,
         Arc::new(AllowGrantVerifier),
@@ -522,6 +546,7 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
     let mut machine =
         MachineIdentity::register(machine_id, org_id, DisplayName::parse("ci-runner").unwrap());
     machine.set_scopes(vec![TokenScope::ReadSecrets]).unwrap();
+    machine.set_public_keys([7; 32], [8; 32]).unwrap();
     machine
         .issue_token(TestHasher.sha256(machine_raw), Timestamp::from_secs(13_600))
         .unwrap();
@@ -535,7 +560,7 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
         EnvironmentId::from_uuid(env_id),
         OpaqueRecord::new(b"grant-payload".to_vec()).unwrap(),
         [0x55; 64],
-        kagivault_domain::AccountId::from_uuid(uuid::Uuid::from_u128(1)),
+        acct1,
         Timestamp::from_secs(13_600),
         None,
         Timestamp::from_secs(10_000),
@@ -554,9 +579,12 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    let secrets: Vec<Value> = serde_json::from_slice(&body).unwrap();
+    let response: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(response["signerAccountId"], acct1.as_uuid().to_string());
+    let secrets = response["secrets"].as_array().unwrap();
     assert_eq!(secrets.len(), 1);
     assert_eq!(secrets[0]["name"], "DB_PASS");
     assert_eq!(secrets[0]["version"], 1);
     assert_eq!(secrets[0]["envelope"], STANDARD.encode(b"KGV1-secret-v1"));
+    assert_eq!(response["payload"], STANDARD.encode(b"grant-payload"));
 }
