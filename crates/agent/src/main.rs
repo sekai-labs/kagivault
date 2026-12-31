@@ -3,11 +3,14 @@
 use std::io::Read as _;
 use std::path::PathBuf;
 
-use kagivault_agent::{AcmeConfig, AgentError, CloudflareDns, install_files, issue_certificate};
+use kagivault_agent::{
+    AcmeConfig, AgentError, CaEnrollConfig, CloudflareDns, enroll_once, install_files,
+    issue_certificate, needs_renewal,
+};
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  kagivault-agent install --cert <file> --key <file> --cert-out <path> --key-out <path> [--reload-cmd <cmd>]\n  kagivault-agent acme --domains <a,b> --email <addr> --cert-out <path> --key-out <path> [--reload-cmd <cmd>] [--directory <url>] [--cloudflare-api-base <url>] [--acme-ca-cert <pem>] [--allow-production]"
+        "usage:\n  kagivault-agent install --cert <file> --key <file> --cert-out <path> --key-out <path> [--reload-cmd <cmd>]\n  kagivault-agent acme --domains <a,b> --email <addr> --cert-out <path> --key-out <path> [--reload-cmd <cmd>] [--directory <url>] [--cloudflare-api-base <url>] [--acme-ca-cert <pem>] [--allow-production]\n  kagivault-agent enroll --ca-url <url> --profile <name> --sans <a,b> --cert-out <path> --key-out <path> [--ttl-secs <n>] [--reload-cmd <cmd>]\n  kagivault-agent daemon --ca-url <url> --profile <name> --sans <a,b> --cert-out <path> --key-out <path> [--ttl-secs <n>] [--interval-secs <n>] [--reload-cmd <cmd>]"
     );
     std::process::exit(2);
 }
@@ -161,6 +164,64 @@ async fn main() {
                 {
                     eprintln!("kagivault-agent: {err}");
                     std::process::exit(1);
+                }
+            }
+        }
+        "enroll" | "daemon" => {
+            let is_daemon = command == "daemon";
+            let Some(ca_url) = arg_value(&args, "--ca-url") else {
+                usage()
+            };
+            let Some(profile) = arg_value(&args, "--profile") else {
+                usage()
+            };
+            let Some(sans_arg) = arg_value(&args, "--sans") else {
+                usage()
+            };
+            let Some(cert_out) = arg_value(&args, "--cert-out") else {
+                usage()
+            };
+            let Some(key_out) = arg_value(&args, "--key-out") else {
+                usage()
+            };
+            let token = std::env::var("KAGIVAULT_CA_TOKEN").unwrap_or_default();
+            if token.trim().is_empty() {
+                eprintln!("kagivault-agent: KAGIVAULT_CA_TOKEN is required");
+                std::process::exit(1);
+            }
+            let sans: Vec<String> = sans_arg
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let cfg = CaEnrollConfig {
+                ca_url,
+                token: token.trim().to_owned(),
+                profile,
+                sans,
+                ttl_secs: arg_value(&args, "--ttl-secs").and_then(|v| v.parse().ok()),
+                cert_out: PathBuf::from(cert_out),
+                key_out: PathBuf::from(key_out),
+                reload_cmd: arg_value(&args, "--reload-cmd"),
+            };
+            if !is_daemon {
+                if let Err(err) = enroll_once(&cfg) {
+                    eprintln!("kagivault-agent: {err}");
+                    std::process::exit(1);
+                }
+            } else {
+                let interval_secs: u64 = arg_value(&args, "--interval-secs")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(3600);
+                let mut interval =
+                    tokio::time::interval(std::time::Duration::from_secs(interval_secs));
+                loop {
+                    interval.tick().await;
+                    if needs_renewal(&cfg.cert_out, kagivault_agent::ca_client::now_unix())
+                        && let Err(err) = enroll_once(&cfg)
+                    {
+                        eprintln!("kagivault-agent renewal error: {err}");
+                    }
                 }
             }
         }

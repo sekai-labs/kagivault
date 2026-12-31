@@ -1433,6 +1433,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "instant-acme",
+ "rcgen",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1453,6 +1454,25 @@ dependencies = [
  "pollster",
  "sha1",
  "uuid",
+]
+
+[[package]]
+name = "kagivault-ca"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "rcgen",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tempfile",
+ "time",
+ "tokio",
+ "uuid",
+ "x509-parser",
+ "zeroize",
 ]
 
 [[package]]

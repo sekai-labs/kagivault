@@ -52,6 +52,42 @@ services:
     volumes:
       - kagivault_attachments:/var/lib/kagivault/attachments
 
+  kagivault-ca:
+    build:
+      context: ..
+      dockerfile: Dockerfile.ca
+    restart: unless-stopped
+    environment:
+      KAGIVAULT_CA_BIND_ADDR: 0.0.0.0:8443
+      KAGIVAULT_CA_ROOT_CERT_FILE: /run/secrets/kagivault_ca_root_cert
+      KAGIVAULT_CA_INTERMEDIATE_CERT_FILE: /run/secrets/kagivault_ca_intermediate_cert
+      KAGIVAULT_CA_INTERMEDIATE_KEY_FILE: /run/secrets/kagivault_ca_intermediate_key
+      KAGIVAULT_CA_DB_URL: sqlite:///var/lib/kagivault-ca/ca.db?mode=rwc
+      KAGIVAULT_CA_PROVISIONER_CONFIG: /run/secrets/kagivault_ca_provisioners
+    secrets:
+      - source: kagivault_ca_root_cert
+        target: kagivault_ca_root_cert
+        uid: "10002"
+        gid: "10002"
+        mode: 0444
+      - source: kagivault_ca_intermediate_cert
+        target: kagivault_ca_intermediate_cert
+        uid: "10002"
+        gid: "10002"
+        mode: 0444
+      - source: kagivault_ca_intermediate_key
+        target: kagivault_ca_intermediate_key
+        uid: "10002"
+        gid: "10002"
+        mode: 0400
+      - source: kagivault_ca_provisioners
+        target: kagivault_ca_provisioners
+        uid: "10002"
+        gid: "10002"
+        mode: 0400
+    volumes:
+      - kagivault_ca_data:/var/lib/kagivault-ca
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -73,9 +109,18 @@ secrets:
     file: ${KAGIVAULT_MASTER_KEY_HOST_FILE:-./secrets/master.key}
   kagivault_opaque_setup:
     file: ${KAGIVAULT_OPAQUE_SETUP_HOST_FILE:-./secrets/opaque_setup.bin}
+  kagivault_ca_root_cert:
+    file: ${KAGIVAULT_CA_ROOT_CERT_HOST_FILE:-./secrets/ca/root_ca.crt}
+  kagivault_ca_intermediate_cert:
+    file: ${KAGIVAULT_CA_INTERMEDIATE_CERT_HOST_FILE:-./secrets/ca/intermediate_ca.crt}
+  kagivault_ca_intermediate_key:
+    file: ${KAGIVAULT_CA_INTERMEDIATE_KEY_HOST_FILE:-./secrets/ca/intermediate_ca.key}
+  kagivault_ca_provisioners:
+    file: ${KAGIVAULT_CA_PROVISIONERS_HOST_FILE:-./secrets/ca/provisioners.json}
 
 volumes:
   kagivault_pg_data:
   kagivault_attachments:
+  kagivault_ca_data:
   caddy_data:
   caddy_config:
