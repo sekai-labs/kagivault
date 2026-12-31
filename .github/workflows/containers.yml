@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -84,3 +84,31 @@ jobs:
           name: ${{ matrix.image }}-container
           path: /tmp/${{ matrix.image }}.tar
           retention-days: 14
+
+  release:
+    name: Create GitHub Release
+    needs: build-and-export
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download kagivault container artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kagivault-container
+          path: dist-containers
+
+      - name: Download kagivault-ca container artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kagivault-ca-container
+          path: dist-containers
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist-containers/kagivault.tar
+            dist-containers/kagivault-ca.tar
