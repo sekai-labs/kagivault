@@ -7,9 +7,10 @@
 use async_trait::async_trait;
 use core::fmt;
 use kagivault_domain::{
-    Account, AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionId,
-    CredentialRecord, Device, DeviceId, DomainEvent, EmergencyAccessGrant, EmergencyAccessId,
-    Environment, EnvironmentId, Group, GroupId, GroupMember, IdentityGrant, InfraSecret,
+    Account, AccountId, AccountPublicKeys, Attachment, AttachmentId, AuditEvent, Certificate,
+    CertificateId, Collection, CollectionAccessGrant, CollectionId, CredentialRecord, Device,
+    DeviceId, DomainEvent, EmergencyAccessGrant, EmergencyAccessId, Environment,
+    EnvironmentAccessGrant, EnvironmentId, Group, GroupId, GroupMember, IdentityGrant, InfraSecret,
     InfraSecretId, Invitation, InvitationId, ItemId, ItemScope, KeyGrant, KeyGrantId,
     MachineIdentity, MachineIdentityId, Membership, OrgInvitation, OrgInvitationId, OrgPolicy,
     Organization, OrganizationId, OutboxJob, OutboxJobId, PersonalVault, PolicyKind, Project,
@@ -336,6 +337,27 @@ pub trait IdentityUnitOfWork: Send {
         Err(StoreError::Unavailable)
     }
 
+    /// Lists machine identities owned by an organization.
+    async fn list_machine_identities(
+        &mut self,
+        _organization_id: OrganizationId,
+    ) -> Result<Vec<MachineIdentity>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    /// Loads the account's self-signed public key bundle.
+    async fn get_account_keys(
+        &mut self,
+        _account_id: AccountId,
+    ) -> Result<Option<AccountPublicKeys>, StoreError> {
+        Ok(None)
+    }
+
+    /// Inserts or updates the account's public key bundle.
+    async fn put_account_keys(&mut self, _keys: &AccountPublicKeys) -> Result<(), StoreError> {
+        Ok(())
+    }
+
     /// Records a domain event in the same unit of work.
     async fn record_event(&mut self, _event: &DomainEvent) -> Result<(), StoreError> {
         Err(StoreError::Unavailable)
@@ -363,6 +385,17 @@ pub trait CollectionRekeyHook: Send + Sync {
         organization_id: OrganizationId,
         removed_account_id: AccountId,
     ) -> Result<usize, StoreError>;
+
+    /// Revokes collection/environment permissions and key grants for an
+    /// offboarded member. Best-effort hook implemented by the composition root.
+    async fn revoke_member_access(
+        &self,
+        _organization_id: OrganizationId,
+        _removed_account_id: AccountId,
+        _now: Timestamp,
+    ) -> Result<(), StoreError> {
+        Ok(())
+    }
 }
 
 /// One Organization + Access + Audit + Outbox transaction.
@@ -392,6 +425,35 @@ pub trait OrganizationUnitOfWork: Send {
 
     /// Inserts or updates a membership.
     async fn put_membership(&mut self, membership: &Membership) -> Result<(), StoreError>;
+
+    /// Lists organizations the account is an active member of.
+    async fn list_organizations_for_account(
+        &mut self,
+        _account_id: AccountId,
+    ) -> Result<Vec<Organization>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    /// Lists invitations for an organization.
+    async fn list_org_invitations(
+        &mut self,
+        _org_id: OrganizationId,
+    ) -> Result<Vec<OrgInvitation>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    /// Lists groups for an organization.
+    async fn list_groups(&mut self, _org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    /// Lists policies for an organization.
+    async fn list_policies(
+        &mut self,
+        _org_id: OrganizationId,
+    ) -> Result<Vec<OrgPolicy>, StoreError> {
+        Ok(Vec::new())
+    }
 
     /// Loads a group.
     async fn get_group(&mut self, id: GroupId) -> Result<Option<Group>, StoreError>;
@@ -501,6 +563,17 @@ pub trait GrantVerifierPort: Send + Sync {
     ) -> Result<(), CryptoPortError>;
 }
 
+/// Verifies a self-signed account public key bundle at registration.
+pub trait KeyBundleVerifierPort: Send + Sync {
+    /// Verifies `signature` over `agreement_public_key || signing_public_key`.
+    fn verify_key_bundle(
+        &self,
+        agreement_public_key: &[u8; 32],
+        signing_public_key: &[u8; 32],
+        signature: &[u8; 64],
+    ) -> Result<(), CryptoPortError>;
+}
+
 /// Validates `KGV1` envelope framing and size limits without decrypting.
 pub trait EnvelopeValidatorPort: Send + Sync {
     /// Checks that `envelope` has a valid `KGV1` header and does not exceed `max_bytes`.
@@ -552,6 +625,32 @@ pub trait VaultUnitOfWork: Send {
         account_id: AccountId,
     ) -> Result<Vec<KeyGrant>, StoreError>;
     async fn put_key_grant(&mut self, grant: &KeyGrant) -> Result<(), StoreError>;
+
+    async fn get_collection_access(
+        &mut self,
+        _collection_id: CollectionId,
+        _account_id: AccountId,
+    ) -> Result<Option<CollectionAccessGrant>, StoreError> {
+        Ok(None)
+    }
+    async fn put_collection_access(
+        &mut self,
+        _grant: &CollectionAccessGrant,
+    ) -> Result<(), StoreError> {
+        Ok(())
+    }
+    async fn list_collection_access_for_account(
+        &mut self,
+        _account_id: AccountId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        Ok(Vec::new())
+    }
+    async fn list_collection_access_for_collection(
+        &mut self,
+        _collection_id: CollectionId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        Ok(Vec::new())
+    }
 
     async fn get_active_rekey(
         &mut self,
@@ -624,6 +723,63 @@ pub trait SecretsUnitOfWork: Send {
         environment_id: EnvironmentId,
     ) -> Result<Option<IdentityGrant>, StoreError>;
     async fn put_identity_grant(&mut self, grant: &IdentityGrant) -> Result<(), StoreError>;
+    async fn list_identity_grants_for_environment(
+        &mut self,
+        _environment_id: EnvironmentId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        Ok(Vec::new())
+    }
+    async fn list_identity_grants_for_machine(
+        &mut self,
+        _machine_identity_id: MachineIdentityId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn list_projects_by_org(
+        &mut self,
+        _org_id: OrganizationId,
+    ) -> Result<Vec<Project>, StoreError> {
+        Ok(Vec::new())
+    }
+    async fn list_environments_by_project(
+        &mut self,
+        _project_id: ProjectId,
+    ) -> Result<Vec<Environment>, StoreError> {
+        Ok(Vec::new())
+    }
+    async fn list_secret_versions(
+        &mut self,
+        _secret_id: InfraSecretId,
+    ) -> Result<Vec<SecretVersion>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    async fn get_environment_access(
+        &mut self,
+        _environment_id: EnvironmentId,
+        _account_id: AccountId,
+    ) -> Result<Option<EnvironmentAccessGrant>, StoreError> {
+        Ok(None)
+    }
+    async fn put_environment_access(
+        &mut self,
+        _grant: &EnvironmentAccessGrant,
+    ) -> Result<(), StoreError> {
+        Ok(())
+    }
+    async fn list_environment_access_for_account(
+        &mut self,
+        _account_id: AccountId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        Ok(Vec::new())
+    }
+    async fn list_environment_access_for_environment(
+        &mut self,
+        _environment_id: EnvironmentId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        Ok(Vec::new())
+    }
 
     async fn put_rotation_schedule(
         &mut self,
@@ -637,4 +793,70 @@ pub trait SecretsUnitOfWork: Send {
 #[async_trait]
 pub trait SecretsUnitOfWorkFactory: Send + Sync {
     async fn begin(&self) -> Result<Box<dyn SecretsUnitOfWork>, StoreError>;
+}
+
+/// One certificate inventory transaction (public certificate metadata only).
+#[async_trait]
+pub trait CertificateUnitOfWork: Send {
+    async fn get_certificate(
+        &mut self,
+        id: CertificateId,
+    ) -> Result<Option<Certificate>, StoreError>;
+    async fn put_certificate(&mut self, cert: &Certificate) -> Result<(), StoreError>;
+    async fn delete_certificate(&mut self, id: CertificateId) -> Result<bool, StoreError>;
+    async fn list_certificates(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<Certificate>, StoreError>;
+    /// Appends an audit event in the same unit of work.
+    async fn append_audit(&mut self, _event: &AuditEvent) -> Result<(), StoreError> {
+        Ok(())
+    }
+    async fn commit(self: Box<Self>) -> Result<(), StoreError>;
+}
+
+/// Opens certificate inventory transactions.
+#[async_trait]
+pub trait CertificateUnitOfWorkFactory: Send + Sync {
+    async fn begin(&self) -> Result<Box<dyn CertificateUnitOfWork>, StoreError>;
+}
+
+// --- Deferred integration ports (no adapters in v1; interfaces only) ---
+
+/// Worker that proposes and applies external secret rotations.
+#[async_trait]
+pub trait SecretRotationWorkerPort: Send + Sync {
+    /// Processes pending rotation requests chosen by the operator policy.
+    async fn process_pending(&self) -> Result<usize, StoreError>;
+}
+
+/// Signer for internal CA, SSH CA, or KMS-backed keys. Holds key material
+/// outside the server; the server only requests signatures over approved data.
+#[async_trait]
+pub trait SignerPort: Send + Sync {
+    /// Signs `payload` after the signer independently validates the request.
+    async fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, CryptoPortError>;
+}
+
+/// Dynamic secret broker (short-lived database/cloud credentials).
+#[async_trait]
+pub trait DynamicSecretBrokerPort: Send + Sync {
+    /// Issues a short-lived credential for a lease.
+    async fn issue_lease(&self, scope: &str, ttl: Seconds) -> Result<Vec<u8>, StoreError>;
+}
+
+/// Internal certificate authority port (deferred; no server-side key storage).
+#[async_trait]
+pub trait InternalCaPort: Send + Sync {
+    /// Signs a certificate request after identity validation.
+    async fn sign_request(&self, request: &[u8]) -> Result<Vec<u8>, CryptoPortError>;
+}
+
+/// External KMS port (deferred; server never obtains plaintext key material).
+#[async_trait]
+pub trait KmsPort: Send + Sync {
+    /// Wraps key material using an external KMS key reference.
+    async fn wrap(&self, key_ref: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoPortError>;
+    /// Unwraps key material using an external KMS key reference.
+    async fn unwrap(&self, key_ref: &str, ciphertext: &[u8]) -> Result<Vec<u8>, CryptoPortError>;
 }
