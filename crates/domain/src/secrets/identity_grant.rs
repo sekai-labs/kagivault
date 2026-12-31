@@ -2,7 +2,7 @@
 
 use crate::error::DomainError;
 use crate::identity::credential::OpaqueRecord;
-use crate::ids::{EnvironmentId, IdentityGrantId, MachineIdentityId};
+use crate::ids::{AccountId, EnvironmentId, IdentityGrantId, MachineIdentityId};
 use crate::time::Timestamp;
 
 /// Grants a `MachineIdentityId` access to an `EnvironmentId` via a
@@ -14,6 +14,7 @@ pub struct IdentityGrant {
     environment_id: EnvironmentId,
     payload: OpaqueRecord,
     signature: [u8; 64],
+    signer_account_id: AccountId,
     expires_at: Timestamp,
     revoked_at: Option<Timestamp>,
     created_at: Timestamp,
@@ -27,6 +28,7 @@ impl IdentityGrant {
         environment_id: EnvironmentId,
         payload: OpaqueRecord,
         signature: [u8; 64],
+        signer_account_id: AccountId,
         expires_at: Timestamp,
         now: Timestamp,
     ) -> Result<Self, DomainError> {
@@ -41,6 +43,7 @@ impl IdentityGrant {
             environment_id,
             payload,
             signature,
+            signer_account_id,
             expires_at,
             revoked_at: None,
             created_at: now,
@@ -56,6 +59,7 @@ impl IdentityGrant {
         environment_id: EnvironmentId,
         payload: OpaqueRecord,
         signature: [u8; 64],
+        signer_account_id: AccountId,
         expires_at: Timestamp,
         revoked_at: Option<Timestamp>,
         created_at: Timestamp,
@@ -66,6 +70,7 @@ impl IdentityGrant {
             environment_id,
             payload,
             signature,
+            signer_account_id,
             expires_at,
             revoked_at,
             created_at,
@@ -95,6 +100,17 @@ impl IdentityGrant {
     #[must_use]
     pub const fn signature(&self) -> &[u8; 64] {
         &self.signature
+    }
+
+    /// Account that signed the grant.
+    #[must_use]
+    pub const fn signer_account_id(&self) -> AccountId {
+        self.signer_account_id
+    }
+
+    /// Restores the signer identifier from persistence.
+    pub fn restore_signer(&mut self, signer_account_id: AccountId) {
+        self.signer_account_id = signer_account_id;
     }
 
     #[must_use]

@@ -5,9 +5,10 @@ use kagivault_application::StoreError;
 use kagivault_application::ports::SecretsUnitOfWorkFactory;
 use kagivault_application::testing::MemorySecretsStore;
 use kagivault_domain::{
-    AuditEvent, AuditEventId, AuditOutcome, DisplayName, Environment, EnvironmentId, IdentityGrant,
-    IdentityGrantId, InfraSecret, InfraSecretId, MachineIdentityId, OpaqueRecord, OrganizationId,
-    Project, ProjectId, RotationSchedule, Seconds, SecretVersion, SecretVersionId, Timestamp,
+    AccountId, AuditEvent, AuditEventId, AuditOutcome, DisplayName, Environment, EnvironmentId,
+    IdentityGrant, IdentityGrantId, InfraSecret, InfraSecretId, MachineIdentityId, OpaqueRecord,
+    OrganizationId, Project, ProjectId, RotationSchedule, Seconds, SecretVersion, SecretVersionId,
+    Timestamp,
 };
 use uuid::Uuid;
 
@@ -176,6 +177,7 @@ async fn identity_grant_rotation_schedule_and_audit<B: SecretsBackend + ?Sized>(
         eid,
         OpaqueRecord::new(vec![30, 31])?,
         [0xBB; 64],
+        AccountId::from_uuid(u(2_107)),
         T1,
         None,
         T0,
@@ -219,6 +221,7 @@ async fn identity_grant_rotation_schedule_and_audit<B: SecretsBackend + ?Sized>(
         eid,
         OpaqueRecord::new(vec![30, 31])?,
         [0xBB; 64],
+        AccountId::from_uuid(u(2_107)),
         T1,
         Some(T1),
         T0,

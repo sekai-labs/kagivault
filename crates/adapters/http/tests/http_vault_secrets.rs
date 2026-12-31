@@ -535,6 +535,7 @@ async fn vault_and_secrets_http_flows_enforce_isolation_and_machine_auth() {
         EnvironmentId::from_uuid(env_id),
         OpaqueRecord::new(b"grant-payload".to_vec()).unwrap(),
         [0x55; 64],
+        kagivault_domain::AccountId::from_uuid(uuid::Uuid::from_u128(1)),
         Timestamp::from_secs(13_600),
         None,
         Timestamp::from_secs(10_000),

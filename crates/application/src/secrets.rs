@@ -196,6 +196,7 @@ pub async fn grant_machine_environment(
         environment_id,
         OpaqueRecord::new(payload)?,
         signature,
+        grantor_id,
         expires_at,
         now,
     )?;

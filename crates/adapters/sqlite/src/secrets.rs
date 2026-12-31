@@ -365,6 +365,7 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
                 EnvironmentId::from_uuid(uuid_from(&r.environment_id)?),
                 OpaqueRecord::new(r.payload).map_err(|_| StoreError::Corrupt)?,
                 sig,
+                kagivault_domain::AccountId::from_uuid(uuid_from(&r.id)?),
                 timestamp_parse(Some(&r.expires_at))?.ok_or(StoreError::Corrupt)?,
                 timestamp_parse(r.revoked_at.as_deref())?,
                 timestamp_parse(Some(&r.created_at))?.ok_or(StoreError::Corrupt)?,

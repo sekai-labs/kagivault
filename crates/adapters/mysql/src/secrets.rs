@@ -367,6 +367,7 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
                 EnvironmentId::from_uuid(uuid_from(&r.environment_id)?),
                 OpaqueRecord::new(r.payload).map_err(|_| StoreError::Corrupt)?,
                 sig,
+                kagivault_domain::AccountId::from_uuid(uuid_from(&r.id)?),
                 timestamp_from(r.expires_at),
                 r.revoked_at.map(timestamp_from),
                 timestamp_from(r.created_at),

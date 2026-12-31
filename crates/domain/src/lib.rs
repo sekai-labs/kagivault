@@ -11,6 +11,7 @@
 
 pub mod access;
 pub mod audit;
+pub mod certificate;
 pub mod error;
 pub mod identity;
 pub mod ids;
@@ -26,6 +27,7 @@ pub use access::{
     is_org_action_allowed,
 };
 pub use audit::{AuditEvent, AuditOutcome};
+pub use certificate::{Certificate, CertificateExpiry, CertificateSource};
 pub use error::DomainError;
 pub use identity::{
     Account, AccountPublicKeys, AccountStatus, CredentialRecord, Device, DeviceKind, DeviceName,
