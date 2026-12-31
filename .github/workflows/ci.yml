@@ -27,7 +27,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny,wasm-bindgen-cli@0.2.131
 
       - name: Full test flow
         run: ./scripts/test-all.sh

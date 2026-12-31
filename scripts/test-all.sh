@@ -84,6 +84,12 @@ rm -rf "$e2e_work"
 echo "==> ACME DNS-01 E2E against Pebble"
 ./scripts/e2e-acme.sh
 
+echo "==> build web-wasm assets"
+cargo build --release --locked -p kagivault-web-wasm --target wasm32-unknown-unknown
+mkdir -p "$root/web-assets"
+wasm-bindgen --target web --out-dir "$root/web-assets" \
+  "$root/target/wasm32-unknown-unknown/release/kagivault_web_wasm.wasm"
+
 echo "==> Playwright browser, extension, and screenshots"
 if [[ ! -d tests/e2e/node_modules/playwright-core ]]; then
   (cd tests/e2e && npm install --no-audit --no-fund)
