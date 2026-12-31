@@ -40,8 +40,13 @@ pub(crate) async fn post_create_project(
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let name = DisplayName::parse(&req.name)
         .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let id = create_project(
         &**sec_factory,
+        &**org_factory,
         &*state.clock,
         &*state.ids,
         auth.session.account_id(),
@@ -59,17 +64,23 @@ pub(crate) async fn post_create_environment(
     Path(project_id): Path<Uuid>,
     ApiJson(req): ApiJson<CreateEnvironmentRequest>,
 ) -> Result<Json<Uuid>, Response> {
-    let _auth = authenticate_request(&state, &headers, true).await?;
+    let auth = authenticate_request(&state, &headers, true).await?;
     let sec_factory = state
         .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let name = DisplayName::parse(&req.name)
         .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
     let id = create_environment(
         &**sec_factory,
+        &**org_factory,
         &*state.clock,
         &*state.ids,
+        auth.session.account_id(),
         ProjectId::from_uuid(project_id),
         name,
     )
@@ -84,9 +95,13 @@ pub(crate) async fn post_publish_secret(
     Path(env_id): Path<Uuid>,
     ApiJson(req): ApiJson<PublishSecretVersionRequest>,
 ) -> Result<Json<PublishSecretVersionResponse>, Response> {
-    let _auth = authenticate_request(&state, &headers, true).await?;
+    let auth = authenticate_request(&state, &headers, true).await?;
     let sec_factory = state
         .secrets_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let validator = state
@@ -97,9 +112,11 @@ pub(crate) async fn post_publish_secret(
         .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
     let (secret_id, version) = publish_secret_version(
         &**sec_factory,
+        &**org_factory,
         &**validator,
         &*state.clock,
         &*state.ids,
+        auth.session.account_id(),
         EnvironmentId::from_uuid(env_id),
         name,
         req.envelope.into_bytes(),
@@ -119,14 +136,21 @@ pub(crate) async fn post_rollback_secret(
     Path(secret_id): Path<Uuid>,
     ApiJson(req): ApiJson<RollbackSecretRequest>,
 ) -> Result<StatusCode, Response> {
-    let _auth = authenticate_request(&state, &headers, true).await?;
+    let auth = authenticate_request(&state, &headers, true).await?;
     let sec_factory = state
         .secrets_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     rollback_secret(
         &**sec_factory,
+        &**org_factory,
         &*state.clock,
+        &*state.ids,
+        auth.session.account_id(),
         InfraSecretId::from_uuid(secret_id),
         req.target_version,
     )
@@ -141,15 +165,21 @@ pub(crate) async fn post_set_rotation(
     Path(secret_id): Path<Uuid>,
     ApiJson(req): ApiJson<SetRotationScheduleRequest>,
 ) -> Result<Json<Uuid>, Response> {
-    let _auth = authenticate_request(&state, &headers, true).await?;
+    let auth = authenticate_request(&state, &headers, true).await?;
     let sec_factory = state
         .secrets_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let id = set_rotation_schedule(
         &**sec_factory,
+        &**org_factory,
         &*state.clock,
         &*state.ids,
+        auth.session.account_id(),
         InfraSecretId::from_uuid(secret_id),
         Seconds::from_secs(req.interval_seconds),
     )
@@ -202,7 +232,7 @@ pub(crate) async fn get_machine_environment_secrets(
 
     let dtos = pairs
         .into_iter()
-        .map(|(s, v)| EncryptedSecretDto {
+        .map(|(s, v, _g)| EncryptedSecretDto {
             secret_id: s.id().as_uuid(),
             name: s.name().as_str().to_owned(),
             version: v.version(),

@@ -427,9 +427,10 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
         .unwrap();
         let proj_id = create_project(
             &sec_store,
+            &org_store,
             &clock,
             &ids,
-            account_id(),
+            owner,
             org_id,
             DisplayName::parse("api").unwrap(),
         )
@@ -437,8 +438,10 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
         .unwrap();
         let env_id = create_environment(
             &sec_store,
+            &org_store,
             &clock,
             &ids,
+            owner,
             proj_id,
             DisplayName::parse("prod").unwrap(),
         )
@@ -447,9 +450,11 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
 
         let (sec_id, v1) = publish_secret_version(
             &sec_store,
+            &org_store,
             &FakeEnvelopeValidator,
             &clock,
             &ids,
+            owner,
             env_id,
             DisplayName::parse("DB_PASS").unwrap(),
             vec![1, 1],
@@ -461,9 +466,11 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
 
         let (_sid, v2) = publish_secret_version(
             &sec_store,
+            &org_store,
             &FakeEnvelopeValidator,
             &clock,
             &ids,
+            owner,
             env_id,
             DisplayName::parse("DB_PASS").unwrap(),
             vec![3, 3],
@@ -473,7 +480,7 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
         .unwrap();
         assert_eq!(v2, 2);
 
-        rollback_secret(&sec_store, &clock, sec_id, 1)
+        rollback_secret(&sec_store, &org_store, &clock, &ids, owner, sec_id, 1)
             .await
             .unwrap();
 
@@ -507,10 +514,11 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
         grant_machine_environment(
             &sec_store,
             &id_store,
+            &org_store,
             &FakeGrantVerifier,
             &clock,
             &ids,
-            account_id(),
+            owner,
             &[1u8; 32],
             machine_id,
             env_id,
@@ -528,8 +536,16 @@ fn secrets_versions_rollback_machine_grant_and_rotation() {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].1.version(), 1);
 
-        set_rotation_schedule(&sec_store, &clock, &ids, sec_id, Seconds::from_secs(86_400))
-            .await
-            .unwrap();
+        set_rotation_schedule(
+            &sec_store,
+            &org_store,
+            &clock,
+            &ids,
+            owner,
+            sec_id,
+            Seconds::from_secs(86_400),
+        )
+        .await
+        .unwrap();
     });
 }
