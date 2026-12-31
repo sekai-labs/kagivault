@@ -7,8 +7,8 @@ pub mod smtp;
 mod tests;
 
 pub use crypto::{
-    CryptoEnvelopeValidator, CryptoFactorCipher, CryptoGrantVerifier, CryptoOpaqueServer,
-    Sha256TokenHasher,
+    CryptoEnvelopeValidator, CryptoFactorCipher, CryptoGrantVerifier, CryptoKeyBundleVerifier,
+    CryptoOpaqueServer, Sha256TokenHasher,
 };
 pub use runtime::{
     InMemoryRateLimiter, LocalFsBlobStore, OsEntropy, SinkMailer, SystemClock, UuidV7Generator,

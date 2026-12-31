@@ -1,8 +1,8 @@
 //! Cryptographic port implementations backed by `kagivault-crypto` and `sha2`.
 
 use kagivault_application::ports::{
-    CryptoPortError, EnvelopeValidatorPort, FactorCipherPort, GrantVerifierPort, OpaqueLoginStart,
-    OpaqueServerPort, TokenHasher,
+    CryptoPortError, EnvelopeValidatorPort, FactorCipherPort, GrantVerifierPort,
+    KeyBundleVerifierPort, OpaqueLoginStart, OpaqueServerPort, TokenHasher,
 };
 use kagivault_crypto::envelope::Flags;
 use kagivault_crypto::labels::{signature_input_len, write_signature_input};
@@ -168,6 +168,24 @@ impl GrantVerifierPort for CryptoGrantVerifier {
         write_signature_input(Purpose::KeyGrant, signer_id, payload, &mut sig_input)
             .map_err(|_| CryptoPortError::InvalidInput)?;
         verify(signer_public_key, &sig_input, signature).map_err(|_| CryptoPortError::Failed)
+    }
+}
+
+/// Verifies self-signed account public key bundles.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CryptoKeyBundleVerifier;
+
+impl KeyBundleVerifierPort for CryptoKeyBundleVerifier {
+    fn verify_key_bundle(
+        &self,
+        agreement_public_key: &[u8; 32],
+        signing_public_key: &[u8; 32],
+        signature: &[u8; 64],
+    ) -> Result<(), CryptoPortError> {
+        let mut message = [0u8; 64];
+        message[..32].copy_from_slice(agreement_public_key);
+        message[32..].copy_from_slice(signing_public_key);
+        verify(signing_public_key, &message, signature).map_err(|_| CryptoPortError::Failed)
     }
 }
 

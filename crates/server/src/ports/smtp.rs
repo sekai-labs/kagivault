@@ -26,7 +26,7 @@ use crate::config::{MailConfig, MailTlsMode};
 /// A connected SMTP stream, plaintext before STARTTLS or TLS afterwards.
 enum SmtpStream {
     Plain(TcpStream),
-    Tls(TlsStream<TcpStream>),
+    Tls(Box<TlsStream<TcpStream>>),
 }
 
 impl AsyncRead for SmtpStream {
@@ -121,7 +121,7 @@ impl SmtpMailer {
                     .connect(server_name.clone(), tcp)
                     .await
                     .map_err(|_| MailerError::DeliveryFailed)?;
-                SmtpStream::Tls(tls)
+                SmtpStream::Tls(Box::new(tls))
             }
             MailTlsMode::Starttls => SmtpStream::Plain(tcp),
         };
@@ -145,7 +145,7 @@ impl SmtpMailer {
                 .connect(server_name, tcp)
                 .await
                 .map_err(|_| MailerError::DeliveryFailed)?;
-            reader = BufReader::new(SmtpStream::Tls(tls));
+            reader = BufReader::new(SmtpStream::Tls(Box::new(tls)));
             let _ = send_ehlo(&mut reader).await?;
         }
         Ok(reader)

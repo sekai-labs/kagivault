@@ -12,8 +12,8 @@ use kagivault_adapter_sqlite::SqliteStore;
 use kagivault_application::identity::verify_email;
 use kagivault_application::organization::process_next_outbox_job;
 use kagivault_application::ports::{
-    CollectionRekeyHook, IdentityUnitOfWorkFactory, MailerPort, OrganizationUnitOfWorkFactory,
-    SecretsUnitOfWorkFactory, StoreError, VaultUnitOfWorkFactory,
+    CertificateUnitOfWorkFactory, CollectionRekeyHook, IdentityUnitOfWorkFactory, MailerPort,
+    OrganizationUnitOfWorkFactory, SecretsUnitOfWorkFactory, StoreError, VaultUnitOfWorkFactory,
 };
 use kagivault_domain::{AccountId, Email, OrganizationId, Seconds, SessionPolicy};
 use kagivault_server::opaque_setup::{init_opaque_setup, load_opaque_setup};
@@ -21,13 +21,18 @@ use kagivault_server::operator::{bootstrap_invitation, set_account_enabled};
 use kagivault_server::outbox::handle_outbox_job;
 use kagivault_server::{
     AppState, Config, CryptoEnvelopeValidator, CryptoFactorCipher, CryptoGrantVerifier,
-    CryptoOpaqueServer, InMemoryRateLimiter, LocalFsBlobStore, OsEntropy, SecretBytes,
-    Sha256TokenHasher, SinkMailer, SmtpMailer, SystemClock, UuidV7Generator, http_router,
+    CryptoKeyBundleVerifier, CryptoOpaqueServer, InMemoryRateLimiter, LocalFsBlobStore, OsEntropy,
+    SecretBytes, Sha256TokenHasher, SinkMailer, SmtpMailer, SystemClock, UuidV7Generator,
+    http_router,
 };
 use tokio::sync::watch;
 use uuid::Uuid;
 
-struct VaultCollectionRekeyHook(Arc<dyn VaultUnitOfWorkFactory>);
+struct VaultCollectionRekeyHook {
+    org: Arc<dyn OrganizationUnitOfWorkFactory>,
+    vault: Arc<dyn VaultUnitOfWorkFactory>,
+    secrets: Arc<dyn SecretsUnitOfWorkFactory>,
+}
 
 #[async_trait]
 impl CollectionRekeyHook for VaultCollectionRekeyHook {
@@ -36,7 +41,20 @@ impl CollectionRekeyHook for VaultCollectionRekeyHook {
         organization_id: OrganizationId,
         removed_account_id: AccountId,
     ) -> Result<usize, StoreError> {
-        let mut uow = self.0.begin().await?;
+        let active_accounts = {
+            let mut org_uow = self.org.begin().await?;
+            org_uow
+                .list_memberships(organization_id)
+                .await?
+                .into_iter()
+                .filter(|m| {
+                    m.status() == kagivault_domain::MembershipStatus::Active
+                        && m.account_id() != removed_account_id
+                })
+                .map(|m| m.account_id())
+                .collect::<Vec<_>>()
+        };
+        let mut uow = self.vault.begin().await?;
         let collections = uow.list_collections_by_org(organization_id).await?;
         let mut min_holders: Option<usize> = None;
         for col in collections {
@@ -44,12 +62,64 @@ impl CollectionRekeyHook for VaultCollectionRekeyHook {
             let active_other = grants
                 .into_iter()
                 .filter(|g| {
-                    g.revoked_at().is_none() && g.recipient_account_id() != removed_account_id
+                    g.revoked_at().is_none()
+                        && g.recipient_account_id() != removed_account_id
+                        && active_accounts.contains(&g.recipient_account_id())
                 })
                 .count();
             min_holders = Some(min_holders.map_or(active_other, |m| m.min(active_other)));
         }
         Ok(min_holders.unwrap_or(1))
+    }
+
+    async fn revoke_member_access(
+        &self,
+        organization_id: OrganizationId,
+        removed_account_id: AccountId,
+        now: kagivault_domain::Timestamp,
+    ) -> Result<(), StoreError> {
+        // Revoke collection permissions and key grants in the org.
+        let collections = {
+            let mut uow = self.vault.begin().await?;
+            let collections = uow.list_collections_by_org(organization_id).await?;
+            for col in &collections {
+                let mut grants = uow.list_grants_for_collection(col.id()).await?;
+                for grant in &mut grants {
+                    if grant.recipient_account_id() == removed_account_id {
+                        grant.revoke(now);
+                        uow.put_key_grant(grant).await?;
+                    }
+                }
+                if let Some(mut access) = uow
+                    .get_collection_access(col.id(), removed_account_id)
+                    .await?
+                {
+                    access.revoke(now);
+                    uow.put_collection_access(&access).await?;
+                }
+            }
+            uow.commit().await?;
+            collections
+        };
+        let _ = collections;
+
+        // Revoke environment permissions for every project in the org.
+        let mut sec_uow = self.secrets.begin().await?;
+        let projects = sec_uow.list_projects_by_org(organization_id).await?;
+        for project in projects {
+            let envs = sec_uow.list_environments_by_project(project.id()).await?;
+            for env in envs {
+                if let Some(mut access) = sec_uow
+                    .get_environment_access(env.id(), removed_account_id)
+                    .await?
+                {
+                    access.revoke(now);
+                    sec_uow.put_environment_access(&access).await?;
+                }
+            }
+        }
+        sec_uow.commit().await?;
+        Ok(())
     }
 }
 
@@ -75,6 +145,7 @@ where
         + OrganizationUnitOfWorkFactory
         + VaultUnitOfWorkFactory
         + SecretsUnitOfWorkFactory
+        + CertificateUnitOfWorkFactory
         + 'static,
 {
     let cipher = Arc::new(CryptoFactorCipher::new(
@@ -90,8 +161,14 @@ where
         .trim_end_matches('/')
         .to_owned();
 
+    let org_factory: Arc<dyn OrganizationUnitOfWorkFactory> = store.clone();
     let vault_factory: Arc<dyn VaultUnitOfWorkFactory> = store.clone();
-    let rekey_hook = Arc::new(VaultCollectionRekeyHook(vault_factory.clone()));
+    let secrets_factory: Arc<dyn SecretsUnitOfWorkFactory> = store.clone();
+    let rekey_hook = Arc::new(VaultCollectionRekeyHook {
+        org: org_factory.clone(),
+        vault: vault_factory.clone(),
+        secrets: secrets_factory.clone(),
+    });
 
     let state = AppState::new(
         store.clone(),
@@ -115,7 +192,9 @@ where
         Arc::new(CryptoEnvelopeValidator),
         Arc::new(LocalFsBlobStore::new(config.attachment_dir.clone())),
     )
-    .with_secrets(store);
+    .with_secrets(secrets_factory)
+    .with_certificates(store.clone())
+    .with_key_verifier(Arc::new(CryptoKeyBundleVerifier));
 
     Ok(state)
 }
@@ -131,6 +210,7 @@ where
         + OrganizationUnitOfWorkFactory
         + VaultUnitOfWorkFactory
         + SecretsUnitOfWorkFactory
+        + CertificateUnitOfWorkFactory
         + 'static,
 {
     match args.first().map(String::as_str) {
