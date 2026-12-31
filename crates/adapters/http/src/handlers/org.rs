@@ -105,7 +105,7 @@ fn map_role(role: OrganizationRoleDto) -> OrganizationRole {
     match role {
         OrganizationRoleDto::Owner => OrganizationRole::Owner,
         OrganizationRoleDto::Admin => OrganizationRole::Admin,
-        OrganizationRoleDto::Manager => OrganizationRole::Manager,
+        OrganizationRoleDto::Viewer => OrganizationRole::Viewer,
         OrganizationRoleDto::Member => OrganizationRole::Member,
     }
 }

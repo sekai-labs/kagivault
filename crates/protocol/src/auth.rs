@@ -322,6 +322,68 @@ pub struct MachineIdentityCreateRequest {
     pub name: String,
     /// Requested scopes.
     pub scopes: Vec<String>,
+    /// X25519 public key used as an HPKE grant recipient.
+    pub agreement_public_key: PublicKey,
+    /// Ed25519 public key for machine-signed requests.
+    pub signing_public_key: PublicKey,
+}
+
+/// Request to issue or rotate a machine-identity token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MachineTokenIssueRequest {
+    /// Token lifetime in seconds (bounded by the server).
+    pub ttl_seconds: u64,
+}
+
+/// Machine identity metadata (never includes token bytes).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MachineIdentityDto {
+    /// Machine identity identifier.
+    pub id: Uuid,
+    /// Owning organization.
+    pub organization_id: Uuid,
+    /// Human-readable name.
+    pub name: String,
+    /// Scopes.
+    pub scopes: Vec<String>,
+    /// Whether a token is currently present.
+    pub has_token: bool,
+    /// Token expiry when a token exists.
+    pub token_expires_at: Option<i64>,
+    /// Last token usage.
+    pub last_used_at: Option<i64>,
+    /// Revocation time.
+    pub revoked_at: Option<i64>,
+    /// Registered X25519 public key.
+    pub agreement_public_key: Option<PublicKey>,
+    /// Registered Ed25519 public key.
+    pub signing_public_key: Option<PublicKey>,
+}
+
+/// List of machine identities in an organization.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MachineIdentityListResponse {
+    /// Machine identities.
+    pub machines: Vec<MachineIdentityDto>,
+}
+
+/// Request to remove a second-factor enrollment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TwoFactorRemoveRequest {
+    /// Method to remove.
+    pub method: TwoFactorMethodDto,
+}
+
+/// Request to send an email second-factor code for a pending session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TwoFactorEmailSendRequest {
+    /// Pending session identifier.
+    pub session_id: Uuid,
 }
 
 /// Response containing a newly minted machine-identity bearer token.

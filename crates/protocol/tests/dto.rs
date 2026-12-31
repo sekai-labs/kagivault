@@ -441,6 +441,8 @@ fn phase3_auth_dtos_round_trip_and_reject_unknown_fields() {
         organization_id: Uuid::nil(),
         name: "ci".to_owned(),
         scopes: vec!["read_secrets".to_owned()],
+        agreement_public_key: PublicKey::new([1; 32]),
+        signing_public_key: PublicKey::new([2; 32]),
     })
     .unwrap();
     let _ = serde_json::to_value(MachineTokenIssueResponse {

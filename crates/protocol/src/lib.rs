@@ -16,6 +16,7 @@
 
 pub mod auth;
 pub mod bytes;
+pub mod certificate;
 pub mod error;
 pub mod grants;
 pub mod organization;

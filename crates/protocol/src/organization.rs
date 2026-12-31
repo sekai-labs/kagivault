@@ -12,8 +12,8 @@ use crate::sync::Cursor;
 pub enum OrganizationRoleDto {
     Owner,
     Admin,
-    Manager,
     Member,
+    Viewer,
 }
 
 /// Request to create an organization.
@@ -116,4 +116,70 @@ pub struct AuditEventDto {
 pub struct AuditListResponse {
     pub events: Vec<AuditEventDto>,
     pub next_cursor: Cursor,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrganizationListResponse {
+    pub organizations: Vec<OrganizationResponse>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberDto {
+    pub account_id: Uuid,
+    pub role: OrganizationRoleDto,
+    pub status: String,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgMembersResponse {
+    pub members: Vec<MemberDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GroupDto {
+    pub id: Uuid,
+    pub name: String,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgGroupsResponse {
+    pub groups: Vec<GroupDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgPolicyDto {
+    pub kind: PolicyKindDto,
+    pub enabled: bool,
+    pub config_json: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgPoliciesResponse {
+    pub policies: Vec<OrgPolicyDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgInvitationDto {
+    pub id: Uuid,
+    pub email: String,
+    pub role: OrganizationRoleDto,
+    pub expires_at: i64,
+    pub accepted_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrgInvitationsResponse {
+    pub invitations: Vec<OrgInvitationDto>,
 }
