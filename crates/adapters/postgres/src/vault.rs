@@ -4,11 +4,12 @@ use async_trait::async_trait;
 use kagivault_application::StoreError;
 use kagivault_application::ports::{VaultUnitOfWork, VaultUnitOfWorkFactory};
 use kagivault_domain::{
-    AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionId, ItemId, ItemScope,
-    ItemState, KeyGrant, KeyGrantId, OpaqueRecord, OrganizationId, OutboxJob, PersonalVault,
-    RekeyRequest, RekeyRequestId, RekeyState, TravelModeState, VaultId, VaultItem,
+    AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionAccessGrant,
+    CollectionId, ItemId, ItemScope, ItemState, KeyGrant, KeyGrantId, OpaqueRecord, OrganizationId,
+    OutboxJob, PersonalVault, RekeyRequest, RekeyRequestId, RekeyState, TravelModeState, VaultId,
+    VaultItem,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -31,6 +32,10 @@ impl PgStore {
             .await
             .map_err(map_error)?;
         sqlx::query!("DELETE FROM rekey_requests")
+            .execute(&mut *tx)
+            .await
+            .map_err(map_error)?;
+        sqlx::query("DELETE FROM collection_access")
             .execute(&mut *tx)
             .await
             .map_err(map_error)?;
@@ -718,10 +723,103 @@ impl VaultUnitOfWork for PostgresVaultUow {
         Ok(())
     }
 
+    async fn get_collection_access(
+        &mut self,
+        collection_id: CollectionId,
+        account_id: AccountId,
+    ) -> Result<Option<CollectionAccessGrant>, StoreError> {
+        let row = sqlx::query(
+            r#"SELECT organization_id, collection_id, account_id, can_write, granted_at, revoked_at
+               FROM collection_access WHERE collection_id = $1 AND account_id = $2"#,
+        )
+        .bind(collection_id.as_uuid())
+        .bind(account_id.as_uuid())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        row.map(collection_access_from_row).transpose()
+    }
+
+    async fn put_collection_access(
+        &mut self,
+        grant: &CollectionAccessGrant,
+    ) -> Result<(), StoreError> {
+        let granted = timestamp_value(grant.granted_at)?;
+        let revoked = opt_timestamp_value(grant.revoked_at)?;
+        sqlx::query(
+            r#"INSERT INTO collection_access (organization_id, collection_id, account_id, can_write, granted_at, revoked_at)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (collection_id, account_id) DO UPDATE SET
+                 organization_id = EXCLUDED.organization_id,
+                 can_write = EXCLUDED.can_write,
+                 granted_at = EXCLUDED.granted_at,
+                 revoked_at = EXCLUDED.revoked_at"#,
+        )
+        .bind(grant.organization_id.as_uuid())
+        .bind(grant.collection_id.as_uuid())
+        .bind(grant.account_id.as_uuid())
+        .bind(grant.can_write)
+        .bind(granted)
+        .bind(revoked)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        Ok(())
+    }
+
+    async fn list_collection_access_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        let rows = sqlx::query(
+            r#"SELECT organization_id, collection_id, account_id, can_write, granted_at, revoked_at
+               FROM collection_access WHERE account_id = $1"#,
+        )
+        .bind(account_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        rows.into_iter().map(collection_access_from_row).collect()
+    }
+
+    async fn list_collection_access_for_collection(
+        &mut self,
+        collection_id: CollectionId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        let rows = sqlx::query(
+            r#"SELECT organization_id, collection_id, account_id, can_write, granted_at, revoked_at
+               FROM collection_access WHERE collection_id = $1"#,
+        )
+        .bind(collection_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        rows.into_iter().map(collection_access_from_row).collect()
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn collection_access_from_row(
+    row: sqlx::postgres::PgRow,
+) -> Result<CollectionAccessGrant, StoreError> {
+    let org: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let col: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let acct: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let can_write: bool = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let granted: OffsetDateTime = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<OffsetDateTime> = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    Ok(CollectionAccessGrant {
+        organization_id: OrganizationId::from_uuid(org),
+        collection_id: CollectionId::from_uuid(col),
+        account_id: AccountId::from_uuid(acct),
+        can_write,
+        granted_at: timestamp_from(granted),
+        revoked_at: revoked.map(timestamp_from),
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

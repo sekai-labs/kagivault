@@ -1,15 +1,16 @@
 //! PostgreSQL adapter for `SecretsUnitOfWorkFactory` and `SecretsUnitOfWork`.
 
 use async_trait::async_trait;
-use sqlx::Row as _;
 use kagivault_application::StoreError;
 use kagivault_application::ports::{SecretsUnitOfWork, SecretsUnitOfWorkFactory};
 use kagivault_domain::{
-    AuditEvent, DisplayName, Environment, EnvironmentId, IdentityGrant, IdentityGrantId,
-    InfraSecret, InfraSecretId, MachineIdentityId, OpaqueRecord, OrganizationId, Project,
-    ProjectId, RotationSchedule, SecretVersion, SecretVersionId,
+    AccountId, AuditEvent, DisplayName, Environment, EnvironmentAccessGrant, EnvironmentId,
+    IdentityGrant, IdentityGrantId, InfraSecret, InfraSecretId, MachineIdentityId, OpaqueRecord,
+    OrganizationId, Project, ProjectId, RotationSchedule, SecretVersion, SecretVersionId,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row as _, Transaction};
+use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::{PgStore, map_error, opt_timestamp_value, timestamp_from, timestamp_value};
 
@@ -18,6 +19,10 @@ impl PgStore {
     pub async fn clear_secrets(&self) -> Result<(), StoreError> {
         let mut tx = self.pool.begin().await.map_err(map_error)?;
         sqlx::query!("DELETE FROM rotation_schedules")
+            .execute(&mut *tx)
+            .await
+            .map_err(map_error)?;
+        sqlx::query("DELETE FROM environment_access")
             .execute(&mut *tx)
             .await
             .map_err(map_error)?;
@@ -353,7 +358,7 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
                     EnvironmentId::from_uuid(r.environment_id),
                     OpaqueRecord::new(r.payload).map_err(|_| StoreError::Corrupt)?,
                     sig,
-                    kagivault_domain::AccountId::from_uuid(r.id),
+                    AccountId::from_uuid(machine_identity_id.as_uuid()),
                     timestamp_from(r.expires_at),
                     r.revoked_at.map(timestamp_from),
                     timestamp_from(r.created_at),
@@ -368,9 +373,9 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
                     .await
                     .map_err(map_error)?;
             if let Some(row) = signer_row {
-                let signer: Option<uuid::Uuid> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
-                if let Some(uid) = signer {
-                    g.restore_signer(kagivault_domain::AccountId::from_uuid(uid));
+                let signer: Option<Uuid> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+                if let Some(id) = signer {
+                    g.restore_signer(AccountId::from_uuid(id));
                 }
             }
         }
@@ -415,9 +420,8 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
             .await
             .map_err(map_error)?;
         }
-        let signer = grant.signer_account_id().as_uuid();
         sqlx::query("UPDATE identity_grants SET signer_account_id = $1 WHERE id = $2")
-            .bind(signer)
+            .bind(grant.signer_account_id().as_uuid())
             .bind(id)
             .execute(&mut *self.tx)
             .await
@@ -487,8 +491,207 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
         Ok(())
     }
 
+    async fn list_identity_grants_for_environment(
+        &mut self,
+        environment_id: EnvironmentId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT machine_identity_id FROM identity_grants WHERE environment_id = $1",
+        )
+        .bind(environment_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let m: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(g) = self
+                .get_identity_grant(MachineIdentityId::from_uuid(m), environment_id)
+                .await?
+            {
+                out.push(g);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_identity_grants_for_machine(
+        &mut self,
+        machine_identity_id: MachineIdentityId,
+    ) -> Result<Vec<IdentityGrant>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT environment_id FROM identity_grants WHERE machine_identity_id = $1",
+        )
+        .bind(machine_identity_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let e: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(g) = self
+                .get_identity_grant(machine_identity_id, EnvironmentId::from_uuid(e))
+                .await?
+            {
+                out.push(g);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_projects_by_org(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<Project>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM secret_projects WHERE organization_id = $1")
+            .bind(org_id.as_uuid())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(p) = self.get_project(ProjectId::from_uuid(id)).await? {
+                out.push(p);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_environments_by_project(
+        &mut self,
+        project_id: ProjectId,
+    ) -> Result<Vec<Environment>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM secret_environments WHERE project_id = $1")
+            .bind(project_id.as_uuid())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(e) = self.get_environment(EnvironmentId::from_uuid(id)).await? {
+                out.push(e);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_secret_versions(
+        &mut self,
+        secret_id: InfraSecretId,
+    ) -> Result<Vec<SecretVersion>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT version FROM secret_versions WHERE secret_id = $1 ORDER BY version ASC",
+        )
+        .bind(secret_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let version: i32 = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let version = u32::try_from(version).map_err(|_| StoreError::Corrupt)?;
+            if let Some(v) = self.get_secret_version(secret_id, version).await? {
+                out.push(v);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn get_environment_access(
+        &mut self,
+        environment_id: EnvironmentId,
+        account_id: AccountId,
+    ) -> Result<Option<EnvironmentAccessGrant>, StoreError> {
+        let row = sqlx::query(
+            r#"SELECT environment_id, account_id, can_read, can_write, granted_at, revoked_at
+               FROM environment_access WHERE environment_id = $1 AND account_id = $2"#,
+        )
+        .bind(environment_id.as_uuid())
+        .bind(account_id.as_uuid())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        row.map(env_access_from_row).transpose()
+    }
+
+    async fn put_environment_access(
+        &mut self,
+        grant: &EnvironmentAccessGrant,
+    ) -> Result<(), StoreError> {
+        let granted = timestamp_value(grant.granted_at)?;
+        let revoked = opt_timestamp_value(grant.revoked_at)?;
+        sqlx::query(
+            r#"INSERT INTO environment_access (environment_id, account_id, can_read, can_write, granted_at, revoked_at)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (environment_id, account_id) DO UPDATE SET
+                 can_read = EXCLUDED.can_read,
+                 can_write = EXCLUDED.can_write,
+                 granted_at = EXCLUDED.granted_at,
+                 revoked_at = EXCLUDED.revoked_at"#,
+        )
+        .bind(grant.environment_id.as_uuid())
+        .bind(grant.account_id.as_uuid())
+        .bind(grant.can_read)
+        .bind(grant.can_write)
+        .bind(granted)
+        .bind(revoked)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        Ok(())
+    }
+
+    async fn list_environment_access_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        let rows = sqlx::query(
+            r#"SELECT environment_id, account_id, can_read, can_write, granted_at, revoked_at
+               FROM environment_access WHERE account_id = $1"#,
+        )
+        .bind(account_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        rows.into_iter().map(env_access_from_row).collect()
+    }
+
+    async fn list_environment_access_for_environment(
+        &mut self,
+        environment_id: EnvironmentId,
+    ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
+        let rows = sqlx::query(
+            r#"SELECT environment_id, account_id, can_read, can_write, granted_at, revoked_at
+               FROM environment_access WHERE environment_id = $1"#,
+        )
+        .bind(environment_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        rows.into_iter().map(env_access_from_row).collect()
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn env_access_from_row(row: sqlx::postgres::PgRow) -> Result<EnvironmentAccessGrant, StoreError> {
+    let env: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let acct: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let can_read: bool = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let can_write: bool = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let granted: OffsetDateTime = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<OffsetDateTime> = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    Ok(EnvironmentAccessGrant {
+        environment_id: EnvironmentId::from_uuid(env),
+        account_id: AccountId::from_uuid(acct),
+        can_read,
+        can_write,
+        granted_at: timestamp_from(granted),
+        revoked_at: revoked.map(timestamp_from),
+    })
 }
