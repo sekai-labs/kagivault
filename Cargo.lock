@@ -1501,6 +1501,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kagivault-e2e"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "kagivault-client",
+ "kagivault-crypto",
+ "kagivault-protocol",
+ "rand",
+ "serde",
+ "serde_json",
+ "ureq",
+ "uuid",
+]
+
+[[package]]
 name = "kagivault-extension"
 version = "0.1.0"
 dependencies = [
