@@ -40,10 +40,10 @@ docker run -d --rm --name "$pg_container" \
   -p 127.0.0.1::5432 postgres:16-alpine >/dev/null
 pg_port="$(docker port "$pg_container" 5432/tcp | sed -n "1p" | sed 's/.*://')"
 for _ in $(seq 1 60); do
-  docker exec "$pg_container" pg_isready -U kagivault -d kagivault >/dev/null 2>&1 && break
+  docker exec "$pg_container" pg_isready -h 127.0.0.1 -U kagivault -d kagivault >/dev/null 2>&1 && break
   sleep 0.5
 done
-docker exec "$pg_container" pg_isready -U kagivault -d kagivault >/dev/null
+docker exec "$pg_container" pg_isready -h 127.0.0.1 -U kagivault -d kagivault >/dev/null
 KAGIVAULT_REQUIRE_DB_TESTS=1 \
 KAGIVAULT_TEST_POSTGRES_URL="postgres://kagivault:test@127.0.0.1:${pg_port}/kagivault" \
 cargo test -p kagivault-adapter-postgres --test contract
