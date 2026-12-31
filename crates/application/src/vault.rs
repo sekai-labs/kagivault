@@ -2,14 +2,16 @@
 
 use kagivault_domain::{
     AccountId, Attachment, AttachmentId, AuditEvent, AuditEventId, AuditOutcome, Collection,
-    CollectionId, ItemId, ItemScope, ItemState, KeyGrant, KeyGrantId, OpaqueRecord, OrganizationId,
-    PersonalVault, RekeyRequest, RekeyRequestId, TravelModeState, VaultId, VaultItem,
+    CollectionAccessGrant, CollectionId, ItemId, ItemScope, ItemState, KeyGrant, KeyGrantId,
+    OpaqueRecord, OrgAction, OrganizationId, PersonalVault, RekeyRequest, RekeyRequestId,
+    TravelModeState, VaultId, VaultItem,
 };
 
 use crate::error::ApplicationError;
+use crate::organization::require_org_action;
 use crate::ports::{
-    BlobStorePort, Clock, EnvelopeValidatorPort, GrantVerifierPort, IdGenerator, VaultUnitOfWork,
-    VaultUnitOfWorkFactory,
+    BlobStorePort, Clock, EnvelopeValidatorPort, GrantVerifierPort, IdGenerator,
+    OrganizationUnitOfWorkFactory, VaultUnitOfWork, VaultUnitOfWorkFactory,
 };
 
 const MAX_ITEM_ENVELOPE_BYTES: usize = 512 * 1024;
@@ -43,8 +45,10 @@ pub async fn create_personal_vault(
 }
 
 /// Creates an organization collection (ciphertext metadata only).
+#[allow(clippy::too_many_arguments)]
 pub async fn create_collection(
     factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     clock: &dyn Clock,
     ids: &dyn IdGenerator,
     principal: AccountId,
@@ -52,6 +56,13 @@ pub async fn create_collection(
     encrypted_metadata: Vec<u8>,
     travel_safe: bool,
 ) -> Result<CollectionId, ApplicationError> {
+    require_org_action(
+        org_factory,
+        principal,
+        org_id,
+        OrgAction::ManageCollectionMetadata,
+    )
+    .await?;
     let now = clock.now();
     let meta = OpaqueRecord::new(encrypted_metadata)?;
     let id = CollectionId::from_uuid(ids.next_uuid());
@@ -78,6 +89,7 @@ pub async fn create_collection(
 #[allow(clippy::too_many_arguments)]
 pub async fn upload_key_grant(
     factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     verifier: &dyn GrantVerifierPort,
     clock: &dyn Clock,
     ids: &dyn IdGenerator,
@@ -114,10 +126,34 @@ pub async fn upload_key_grant(
     )?;
 
     let mut uow = factory.begin().await?;
-    let _col = uow
+    let col = uow
         .get_collection(collection_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+    if col.organization_id() != org_id {
+        return Err(ApplicationError::NotFound);
+    }
+    // The grantor must be an active organization member and either an
+    // administrator or a current key holder for this collection.
+    let actor =
+        require_org_action(org_factory, grantor_id, org_id, OrgAction::ViewOrganization).await?;
+    if !actor.role().is_admin() {
+        let grants = uow.list_grants_for_account(grantor_id).await?;
+        if !grants
+            .iter()
+            .any(|g| g.is_active() && g.collection_id() == collection_id)
+        {
+            return Err(ApplicationError::Forbidden);
+        }
+    }
+    // The recipient must be an active organization member.
+    require_org_action(
+        org_factory,
+        recipient_account_id,
+        org_id,
+        OrgAction::ViewOrganization,
+    )
+    .await?;
     uow.put_key_grant(&grant).await?;
     uow.append_audit(&AuditEvent::record(
         AuditEventId::from_uuid(ids.next_uuid()),
@@ -131,14 +167,183 @@ pub async fn upload_key_grant(
     ))
     .await?;
     uow.commit().await?;
-    Ok(id)
+    Ok(grant.id())
+}
+
+/// Sets or updates a member's permission on a collection.
+#[allow(clippy::too_many_arguments)]
+pub async fn set_collection_access(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    clock: &dyn Clock,
+    ids: &dyn IdGenerator,
+    principal: AccountId,
+    collection_id: CollectionId,
+    account_id: AccountId,
+    can_write: bool,
+) -> Result<(), ApplicationError> {
+    let now = clock.now();
+    let mut uow = factory.begin().await?;
+    let col = uow
+        .get_collection(collection_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ManageCollectionMetadata,
+    )
+    .await?;
+    require_org_action(
+        org_factory,
+        account_id,
+        col.organization_id(),
+        OrgAction::ViewOrganization,
+    )
+    .await?;
+    let mut grant = uow
+        .get_collection_access(collection_id, account_id)
+        .await?
+        .unwrap_or(CollectionAccessGrant {
+            organization_id: col.organization_id(),
+            collection_id,
+            account_id,
+            can_write,
+            granted_at: now,
+            revoked_at: None,
+        });
+    grant.organization_id = col.organization_id();
+    grant.can_write = can_write;
+    grant.granted_at = now;
+    grant.revoked_at = None;
+    uow.put_collection_access(&grant).await?;
+    uow.append_audit(&AuditEvent::record(
+        AuditEventId::from_uuid(ids.next_uuid()),
+        Some(col.organization_id()),
+        Some(principal),
+        Some(collection_id.as_uuid().to_string()),
+        "vault.collection_access_granted",
+        AuditOutcome::Success,
+        format!("account={account_id:?} write={can_write}"),
+        now,
+    ))
+    .await?;
+    uow.commit().await?;
+    Ok(())
+}
+
+/// Revokes a member's collection permission.
+#[allow(clippy::too_many_arguments)]
+pub async fn revoke_collection_access(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    clock: &dyn Clock,
+    ids: &dyn IdGenerator,
+    principal: AccountId,
+    collection_id: CollectionId,
+    account_id: AccountId,
+) -> Result<(), ApplicationError> {
+    let now = clock.now();
+    let mut uow = factory.begin().await?;
+    let col = uow
+        .get_collection(collection_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ManageCollectionMetadata,
+    )
+    .await?;
+    let mut grant = uow
+        .get_collection_access(collection_id, account_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    grant.revoke(now);
+    uow.put_collection_access(&grant).await?;
+    uow.append_audit(&AuditEvent::record(
+        AuditEventId::from_uuid(ids.next_uuid()),
+        Some(col.organization_id()),
+        Some(principal),
+        Some(collection_id.as_uuid().to_string()),
+        "vault.collection_access_revoked",
+        AuditOutcome::Success,
+        format!("account={account_id:?}"),
+        now,
+    ))
+    .await?;
+    uow.commit().await?;
+    Ok(())
+}
+
+/// Lists collection permissions for an organization collection.
+pub async fn list_collection_access(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    collection_id: CollectionId,
+) -> Result<Vec<CollectionAccessGrant>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    let col = uow
+        .get_collection(collection_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ViewOrganization,
+    )
+    .await?;
+    Ok(uow
+        .list_collection_access_for_collection(collection_id)
+        .await?)
+}
+
+/// Lists collections belonging to an organization for an active member.
+pub async fn list_org_collections(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+) -> Result<Vec<Collection>, ApplicationError> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_collections_by_org(org_id).await?)
+}
+
+/// Lists cryptographic key grants for a collection visible to an org member.
+pub async fn list_key_grants(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    collection_id: CollectionId,
+) -> Result<Vec<KeyGrant>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    let col = uow
+        .get_collection(collection_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ViewOrganization,
+    )
+    .await?;
+    Ok(uow.list_grants_for_collection(collection_id).await?)
 }
 
 /// Starts a collection rekey, transitioning to `WriteFreeze` if `freeze_immediately` is true.
+#[allow(clippy::too_many_arguments)]
 pub async fn start_rekey(
     factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     clock: &dyn Clock,
     ids: &dyn IdGenerator,
+    principal: AccountId,
     collection_id: CollectionId,
     freeze_immediately: bool,
 ) -> Result<RekeyRequestId, ApplicationError> {
@@ -148,6 +353,13 @@ pub async fn start_rekey(
         .get_collection(collection_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ManageCollectionMetadata,
+    )
+    .await?;
     let id = RekeyRequestId::from_uuid(ids.next_uuid());
     let mut req = RekeyRequest::start(id, collection_id, col.current_key_version(), now)?;
     if freeze_immediately {
@@ -162,6 +374,7 @@ pub async fn start_rekey(
 /// new version (or remaining active holders > 0).
 pub async fn complete_rekey(
     factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     clock: &dyn Clock,
     ids: &dyn IdGenerator,
     principal: AccountId,
@@ -173,6 +386,13 @@ pub async fn complete_rekey(
         .get_collection(collection_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+    require_org_action(
+        org_factory,
+        principal,
+        col.organization_id(),
+        OrgAction::ManageCollectionMetadata,
+    )
+    .await?;
     let mut req = uow
         .get_active_rekey(collection_id)
         .await?
@@ -227,7 +447,7 @@ async fn authorize_scope_write(
             }
         }
         ItemScope::Collection(collection_id) => {
-            let _col = uow
+            let col = uow
                 .get_collection(collection_id)
                 .await?
                 .ok_or(ApplicationError::NotFound)?;
@@ -237,6 +457,16 @@ async fn authorize_scope_write(
                 .any(|g| g.is_active() && g.collection_id() == collection_id);
             if !has_grant {
                 return Err(ApplicationError::NotFound);
+            }
+            let access = uow
+                .get_collection_access(collection_id, principal)
+                .await?
+                .ok_or(ApplicationError::NotFound)?;
+            if !access.is_active() || access.organization_id != col.organization_id() {
+                return Err(ApplicationError::NotFound);
+            }
+            if !access.can_write {
+                return Err(ApplicationError::Forbidden);
             }
             if let Some(rekey) = uow.get_active_rekey(collection_id).await?
                 && !rekey.allows_write_version(key_version)
@@ -386,19 +616,36 @@ pub async fn set_travel_mode(
 ) -> Result<(), ApplicationError> {
     let now = clock.now();
     let mut uow = factory.begin().await?;
+    if enabled && !client_purge_acknowledged {
+        // Activation only completes after the client confirms local purge.
+        return Err(ApplicationError::Forbidden);
+    }
     let state = TravelModeState {
         account_id: principal,
         enabled,
-        client_purge_acknowledged_at: if client_purge_acknowledged {
-            Some(now)
-        } else {
-            None
-        },
+        client_purge_acknowledged_at: if enabled { Some(now) } else { None },
         updated_at: now,
     };
     uow.put_travel_mode(&state).await?;
     uow.commit().await?;
     Ok(())
+}
+
+/// Returns the account's Travel Mode state (disabled when never set).
+pub async fn get_travel_mode(
+    factory: &dyn VaultUnitOfWorkFactory,
+    principal: AccountId,
+) -> Result<TravelModeState, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .get_travel_mode(principal)
+        .await?
+        .unwrap_or(TravelModeState {
+            account_id: principal,
+            enabled: false,
+            client_purge_acknowledged_at: None,
+            updated_at: kagivault_domain::Timestamp::from_secs(0),
+        }))
 }
 
 /// Incremental sync snapshot returned to `principal`, respecting Travel Mode.
@@ -435,6 +682,7 @@ pub async fn delete_item(
 /// non-`travel_safe` vaults/collections when Travel Mode is enabled.
 pub async fn sync_vault(
     factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
     principal: AccountId,
 ) -> Result<SyncSnapshot, ApplicationError> {
     let mut uow = factory.begin().await?;
@@ -473,15 +721,30 @@ pub async fn sync_vault(
             && (!travel_enabled || col.is_travel_safe())
             && !collections.iter().any(|c: &Collection| c.id() == col.id())
         {
-            collections.push(col.clone());
-            for item in uow
-                .list_items_for_scope(ItemScope::Collection(col.id()))
+            // Membership and explicit collection permission are both required.
+            let member_ok = require_org_action(
+                org_factory,
+                principal,
+                col.organization_id(),
+                OrgAction::ViewOrganization,
+            )
+            .await
+            .is_ok();
+            let access_ok = uow
+                .get_collection_access(col.id(), principal)
                 .await?
-            {
-                if item.state() == ItemState::Purged {
-                    purged_item_ids.push(item.id());
-                } else {
-                    items.push(item);
+                .is_some_and(|a| a.is_active());
+            if member_ok && access_ok {
+                collections.push(col.clone());
+                for item in uow
+                    .list_items_for_scope(ItemScope::Collection(col.id()))
+                    .await?
+                {
+                    if item.state() == ItemState::Purged {
+                        purged_item_ids.push(item.id());
+                    } else {
+                        items.push(item);
+                    }
                 }
             }
         }

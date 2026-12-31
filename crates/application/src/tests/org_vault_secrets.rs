@@ -27,9 +27,9 @@ use crate::secrets::{
 };
 use crate::testing::{MemoryIdentityStore, MemoryOrgStore, MemorySecretsStore, MemoryVaultStore};
 use crate::vault::{
-    complete_rekey, create_collection, create_item, create_personal_vault, set_travel_mode,
-    start_attachment_upload, start_rekey, sync_vault, update_item, upload_attachment_chunk,
-    upload_key_grant,
+    complete_rekey, create_collection, create_item, create_personal_vault, set_collection_access,
+    set_travel_mode, start_attachment_upload, start_rekey, sync_vault, update_item,
+    upload_attachment_chunk, upload_key_grant,
 };
 
 struct FixedRekeyHook(usize);
@@ -248,12 +248,21 @@ impl BlobStorePort for MemoryBlobStore {
 fn vault_grants_rekey_attachments_and_travel_mode_flow() {
     pollster::block_on(async {
         let store = MemoryVaultStore::new();
+        let org_store = MemoryOrgStore::new();
         let blobs = MemoryBlobStore::default();
         let clock = FixedClock(Timestamp::from_secs(3_000));
         let ids = SeqIds::new();
         let alice = account_id();
         let bob = AccountId::from_uuid(Uuid::from_u128(555));
-        let org_id = OrganizationId::from_uuid(Uuid::from_u128(666));
+        let org_id = create_organization(
+            &org_store,
+            &clock,
+            &ids,
+            alice,
+            DisplayName::parse("Acme").unwrap(),
+        )
+        .await
+        .unwrap();
 
         // 1. Personal vault (not travel-safe) + item
         let vault_id = create_personal_vault(&store, &clock, &ids, alice, vec![1, 2], 1, false)
@@ -310,15 +319,25 @@ fn vault_grants_rekey_attachments_and_travel_mode_flow() {
         set_travel_mode(&store, &clock, alice, true, true)
             .await
             .unwrap();
-        let snap = sync_vault(&store, alice).await.unwrap();
+        let snap = sync_vault(&store, &org_store, alice).await.unwrap();
         assert!(snap.items.is_empty());
 
         // 3. Travel-safe collection + key grant + rekey write-freeze
-        let col_id = create_collection(&store, &clock, &ids, alice, org_id, vec![9, 9], true)
-            .await
-            .unwrap();
+        let col_id = create_collection(
+            &store,
+            &org_store,
+            &clock,
+            &ids,
+            alice,
+            org_id,
+            vec![9, 9],
+            true,
+        )
+        .await
+        .unwrap();
         upload_key_grant(
             &store,
+            &org_store,
             &FakeGrantVerifier,
             &clock,
             &ids,
@@ -333,8 +352,11 @@ fn vault_grants_rekey_attachments_and_travel_mode_flow() {
         )
         .await
         .unwrap();
+        set_collection_access(&store, &org_store, &clock, &ids, alice, col_id, alice, true)
+            .await
+            .unwrap();
 
-        start_rekey(&store, &clock, &ids, col_id, true)
+        start_rekey(&store, &org_store, &clock, &ids, alice, col_id, true)
             .await
             .unwrap();
         // Old key version 1 rejected during WriteFreeze
@@ -358,6 +380,7 @@ fn vault_grants_rekey_attachments_and_travel_mode_flow() {
         // Upload v2 grant and complete rekey
         upload_key_grant(
             &store,
+            &org_store,
             &FakeGrantVerifier,
             &clock,
             &ids,
@@ -372,7 +395,7 @@ fn vault_grants_rekey_attachments_and_travel_mode_flow() {
         )
         .await
         .unwrap();
-        let next_ver = complete_rekey(&store, &clock, &ids, alice, col_id)
+        let next_ver = complete_rekey(&store, &org_store, &clock, &ids, alice, col_id)
             .await
             .unwrap();
         assert_eq!(next_ver, 2);

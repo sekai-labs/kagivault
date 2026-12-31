@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use kagivault_domain::{
-    AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionId, ItemId, ItemScope,
-    KeyGrant, KeyGrantId, OrganizationId, OutboxJob, PersonalVault, RekeyRequest, TravelModeState,
-    VaultId, VaultItem,
+    AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionAccessGrant,
+    CollectionId, ItemId, ItemScope, KeyGrant, KeyGrantId, OrganizationId, OutboxJob,
+    PersonalVault, RekeyRequest, TravelModeState, VaultId, VaultItem,
 };
 
 use crate::StoreError;
@@ -18,6 +18,7 @@ struct VaultState {
     vaults: BTreeMap<VaultId, PersonalVault>,
     collections: BTreeMap<CollectionId, Collection>,
     grants: BTreeMap<KeyGrantId, KeyGrant>,
+    collection_access: BTreeMap<(CollectionId, AccountId), CollectionAccessGrant>,
     rekeys: BTreeMap<CollectionId, RekeyRequest>,
     items: BTreeMap<ItemId, VaultItem>,
     attachments: BTreeMap<AttachmentId, Attachment>,
@@ -148,6 +149,54 @@ impl VaultUnitOfWork for MemoryVaultUow {
     async fn put_key_grant(&mut self, grant: &KeyGrant) -> Result<(), StoreError> {
         self.state.grants.insert(grant.id(), grant.clone());
         Ok(())
+    }
+
+    async fn get_collection_access(
+        &mut self,
+        collection_id: CollectionId,
+        account_id: AccountId,
+    ) -> Result<Option<CollectionAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .collection_access
+            .get(&(collection_id, account_id))
+            .copied())
+    }
+
+    async fn put_collection_access(
+        &mut self,
+        grant: &CollectionAccessGrant,
+    ) -> Result<(), StoreError> {
+        self.state
+            .collection_access
+            .insert((grant.collection_id, grant.account_id), *grant);
+        Ok(())
+    }
+
+    async fn list_collection_access_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .collection_access
+            .values()
+            .filter(|g| g.account_id == account_id)
+            .copied()
+            .collect())
+    }
+
+    async fn list_collection_access_for_collection(
+        &mut self,
+        collection_id: CollectionId,
+    ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
+        Ok(self
+            .state
+            .collection_access
+            .values()
+            .filter(|g| g.collection_id == collection_id)
+            .copied()
+            .collect())
     }
 
     async fn get_active_rekey(

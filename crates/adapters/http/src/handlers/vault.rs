@@ -60,8 +60,13 @@ pub(crate) async fn post_create_collection(
         .vault_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
     let id = create_collection(
         &**vault_factory,
+        &**org_factory,
         &*state.clock,
         &*state.ids,
         auth.session.account_id(),
@@ -224,7 +229,11 @@ pub(crate) async fn get_sync(
         .vault_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let snap = sync_vault(&**vault_factory, auth.session.account_id())
+    let org_factory = state
+        .org_factory
+        .as_ref()
+        .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
+    let snap = sync_vault(&**vault_factory, &**org_factory, auth.session.account_id())
         .await
         .map_err(|e| map_app_err(&state, e))?;
 
