@@ -3,12 +3,14 @@
 use async_trait::async_trait;
 use kagivault_application::{IdentityUnitOfWork, IdentityUnitOfWorkFactory, StoreError};
 use kagivault_domain::{
-    Account, AccountId, CredentialId, CredentialRecord, Device, DeviceId, DomainEvent, Email,
-    EmergencyAccessGrant, EmergencyAccessId, Invitation, InvitationId, MachineIdentity,
-    MachineIdentityId, OpaqueRecord, RecoveryEnrollment, RecoveryId, Seconds, SecretDigest,
-    Session, SessionId, TwoFactorEnrollment, TwoFactorId,
+    Account, AccountId, AccountPublicKeys, CredentialId, CredentialRecord, Device, DeviceId,
+    DomainEvent, Email, EmergencyAccessGrant, EmergencyAccessId, Invitation, InvitationId,
+    MachineIdentity, MachineIdentityId, OpaqueRecord, OrganizationId, RecoveryEnrollment,
+    RecoveryId, Seconds, SecretDigest, Session, SessionId, TwoFactorEnrollment, TwoFactorId,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row as _, Transaction};
+use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::mappers::*;
 use crate::{
@@ -838,19 +840,42 @@ impl IdentityUnitOfWork for PgUnitOfWork {
         .fetch_optional(&mut *self.tx)
         .await
         .map_err(map_error)?;
-        row.map(|r| {
-            machine_from_parts(
-                r.id,
-                r.organization_id,
-                r.name,
-                r.token_digest.as_deref(),
-                r.token_expires_at,
-                &r.scopes,
-                r.last_used_at,
-                r.revoked_at,
+        let uuid = id.as_uuid();
+        let mut machine = row
+            .map(|r| {
+                machine_from_parts(
+                    r.id,
+                    r.organization_id,
+                    r.name,
+                    r.token_digest.as_deref(),
+                    r.token_expires_at,
+                    &r.scopes,
+                    r.last_used_at,
+                    r.revoked_at,
+                )
+            })
+            .transpose()?;
+        if let Some(m) = machine.as_mut() {
+            let keys = sqlx::query(
+                "SELECT agreement_public_key, signing_public_key FROM machine_identities WHERE id = $1",
             )
-        })
-        .transpose()
+            .bind(uuid)
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+            if let Some(row) = keys {
+                let a: Option<Vec<u8>> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+                let s: Option<Vec<u8>> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+                let a = a
+                    .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                    .transpose()?;
+                let s = s
+                    .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                    .transpose()?;
+                m.restore_public_keys(a, s);
+            }
+        }
+        Ok(machine)
     }
 
     async fn find_machine_by_token_digest(
@@ -866,19 +891,42 @@ impl IdentityUnitOfWork for PgUnitOfWork {
         .fetch_optional(&mut *self.tx)
         .await
         .map_err(map_error)?;
-        row.map(|r| {
-            machine_from_parts(
-                r.id,
-                r.organization_id,
-                r.name,
-                r.token_digest.as_deref(),
-                r.token_expires_at,
-                &r.scopes,
-                r.last_used_at,
-                r.revoked_at,
+        let mut machine = row
+            .map(|r| {
+                machine_from_parts(
+                    r.id,
+                    r.organization_id,
+                    r.name,
+                    r.token_digest.as_deref(),
+                    r.token_expires_at,
+                    &r.scopes,
+                    r.last_used_at,
+                    r.revoked_at,
+                )
+            })
+            .transpose()?;
+        if let Some(m) = machine.as_mut() {
+            let id = m.id().as_uuid();
+            let keys = sqlx::query(
+                "SELECT agreement_public_key, signing_public_key FROM machine_identities WHERE id = $1",
             )
-        })
-        .transpose()
+            .bind(id)
+            .fetch_optional(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+            if let Some(row) = keys {
+                let a: Option<Vec<u8>> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+                let s: Option<Vec<u8>> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+                let a = a
+                    .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                    .transpose()?;
+                let s = s
+                    .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                    .transpose()?;
+                m.restore_public_keys(a, s);
+            }
+        }
+        Ok(machine)
     }
 
     async fn put_machine_identity(&mut self, machine: &MachineIdentity) -> Result<(), StoreError> {
@@ -928,6 +976,116 @@ impl IdentityUnitOfWork for PgUnitOfWork {
             .await
             .map_err(map_error)?;
         }
+        let agreement = machine.agreement_public_key().map(|k| k.to_vec());
+        let signing = machine.signing_public_key().map(|k| k.to_vec());
+        sqlx::query(
+            "UPDATE machine_identities SET agreement_public_key = $1, signing_public_key = $2 WHERE id = $3",
+        )
+        .bind(agreement)
+        .bind(signing)
+        .bind(id)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        Ok(())
+    }
+
+    async fn list_machine_identities(
+        &mut self,
+        organization_id: OrganizationId,
+    ) -> Result<Vec<MachineIdentity>, StoreError> {
+        let rows = sqlx::query(
+            r#"SELECT id, organization_id, name, token_digest, token_expires_at,
+                      scopes, last_used_at, revoked_at, agreement_public_key, signing_public_key
+               FROM machine_identities WHERE organization_id = $1"#,
+        )
+        .bind(organization_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org_id: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let token_digest: Option<Vec<u8>> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let token_expires_at: Option<OffsetDateTime> =
+                row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let scopes: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let last_used_at: Option<OffsetDateTime> =
+                row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let revoked_at: Option<OffsetDateTime> =
+                row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let agreement: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let signing: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+            let mut machine = machine_from_parts(
+                id,
+                org_id,
+                name,
+                token_digest.as_deref(),
+                token_expires_at,
+                &scopes,
+                last_used_at,
+                revoked_at,
+            )?;
+            let agreement = agreement
+                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                .transpose()?;
+            let signing = signing
+                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                .transpose()?;
+            machine.restore_public_keys(agreement, signing);
+            out.push(machine);
+        }
+        Ok(out)
+    }
+
+    async fn get_account_keys(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Option<AccountPublicKeys>, StoreError> {
+        let row = sqlx::query(
+            "SELECT account_id, agreement_public_key, signing_public_key, bundle_signature, created_at FROM account_keys WHERE account_id = $1",
+        )
+        .bind(account_id.as_uuid())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        row.map(|row| {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let a: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let s: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let sig: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            Ok(AccountPublicKeys {
+                account_id: AccountId::from_uuid(id),
+                agreement_public_key: a.try_into().map_err(|_| StoreError::Corrupt)?,
+                signing_public_key: s.try_into().map_err(|_| StoreError::Corrupt)?,
+                bundle_signature: sig.try_into().map_err(|_| StoreError::Corrupt)?,
+                created_at: timestamp_from(created),
+            })
+        })
+        .transpose()
+    }
+
+    async fn put_account_keys(&mut self, keys: &AccountPublicKeys) -> Result<(), StoreError> {
+        let created = timestamp_value(keys.created_at)?;
+        sqlx::query(
+            r#"INSERT INTO account_keys (account_id, agreement_public_key, signing_public_key, bundle_signature, created_at)
+               VALUES ($1, $2, $3, $4, $5)
+               ON CONFLICT (account_id) DO UPDATE SET
+                 agreement_public_key = EXCLUDED.agreement_public_key,
+                 signing_public_key = EXCLUDED.signing_public_key,
+                 bundle_signature = EXCLUDED.bundle_signature"#,
+        )
+        .bind(keys.account_id.as_uuid())
+        .bind(keys.agreement_public_key.to_vec())
+        .bind(keys.signing_public_key.to_vec())
+        .bind(keys.bundle_signature.to_vec())
+        .bind(created)
+        .execute(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
         Ok(())
     }
 

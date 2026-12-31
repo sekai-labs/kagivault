@@ -9,7 +9,7 @@ use kagivault_domain::{
     OrgPolicy, Organization, OrganizationId, OrganizationRole, OrganizationStatus, OutboxJob,
     OutboxJobId, OutboxJobState, PolicyId, PolicyKind, Seconds, SecretDigest, Timestamp,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -719,6 +719,85 @@ impl OrganizationUnitOfWork for PgOrgUow {
         .transpose()
     }
 
+    async fn list_organizations_for_account(
+        &mut self,
+        account_id: AccountId,
+    ) -> Result<Vec<Organization>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT organization_id FROM memberships WHERE account_id = $1 AND status = 'active'",
+        )
+        .bind(account_id.as_uuid())
+        .fetch_all(&mut *self.tx)
+        .await
+        .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(org) = self.get_organization(OrganizationId::from_uuid(id)).await? {
+                out.push(org);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_org_invitations(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<OrgInvitation>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM org_invitations WHERE organization_id = $1")
+            .bind(org_id.as_uuid())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(inv) = self
+                .get_org_invitation(OrgInvitationId::from_uuid(id))
+                .await?
+            {
+                out.push(inv);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_groups(&mut self, org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
+        let rows = sqlx::query("SELECT id FROM groups WHERE organization_id = $1")
+            .bind(org_id.as_uuid())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            if let Some(group) = self.get_group(GroupId::from_uuid(id)).await? {
+                out.push(group);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn list_policies(
+        &mut self,
+        org_id: OrganizationId,
+    ) -> Result<Vec<OrgPolicy>, StoreError> {
+        let rows = sqlx::query("SELECT kind FROM org_policies WHERE organization_id = $1")
+            .bind(org_id.as_uuid())
+            .fetch_all(&mut *self.tx)
+            .await
+            .map_err(map_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let kind: String = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let kind = policy_kind_from(&kind)?;
+            if let Some(policy) = self.get_policy(org_id, kind).await? {
+                out.push(policy);
+            }
+        }
+        Ok(out)
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
@@ -767,7 +846,7 @@ fn role_from(code: &str) -> Result<OrganizationRole, StoreError> {
     match code {
         "owner" => Ok(OrganizationRole::Owner),
         "admin" => Ok(OrganizationRole::Admin),
-        "manager" => Ok(OrganizationRole::Manager),
+        "manager" | "viewer" => Ok(OrganizationRole::Viewer),
         "member" => Ok(OrganizationRole::Member),
         _ => Err(StoreError::Corrupt),
     }
