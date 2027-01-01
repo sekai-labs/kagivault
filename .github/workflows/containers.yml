@@ -222,9 +222,31 @@ jobs:
           done < /tmp/artifact-names.txt
 
       - name: Collect release files & generate sha256sums
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           mkdir -p dist-release
           find dist-all -type f -exec mv -t dist-release {} +
+
+          version="${RELEASE_TAG#v}"
+          archive_url="https://codeberg.org/sekai-labs/kagivault/archive/v${version}.tar.gz"
+          sha=""
+          for attempt in 1 2 3 4 5; do
+            if sha="$(curl -fsSL --retry 3 "$archive_url" | sha256sum | cut -d' ' -f1)" && [[ -n "$sha" ]]; then
+              break
+            fi
+            echo "Source archive download attempt $attempt failed; retrying..."
+            sha=""
+            sleep $((attempt * 10))
+          done
+          if [[ -z "$sha" ]]; then
+            echo "Could not compute source archive checksum for $archive_url" >&2
+            exit 1
+          fi
+
+          sed -i "s/^pkgver=.*/pkgver=${version}/" packaging/arch/PKGBUILD
+          sed -i "s/^sha256sums=.*/sha256sums=('${sha}')/" packaging/arch/PKGBUILD
           cp scripts/install.sh scripts/install.ps1 packaging/arch/PKGBUILD dist-release/
           (cd dist-release && sha256sum * > sha256sums.txt)
 
