@@ -314,6 +314,63 @@ pub async fn list_org_collections(
     Ok(uow.list_collections_by_org(org_id).await?)
 }
 
+/// Lists one page of collections belonging to an organization.
+pub async fn list_org_collections_page(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Collection>, ApplicationError> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_collections_by_org_page(org_id, query).await?)
+}
+
+/// Lists one page of collection permissions for an organization collection.
+pub async fn list_collection_access_page(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    collection_id: CollectionId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<CollectionAccessGrant>, ApplicationError> {
+    let org_id = {
+        let mut uow = factory.begin().await?;
+        uow.get_collection(collection_id)
+            .await?
+            .ok_or(ApplicationError::NotFound)?
+            .organization_id()
+    };
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_collection_access_for_collection_page(collection_id, query)
+        .await?)
+}
+
+/// Lists one page of cryptographic key grants for a collection.
+pub async fn list_key_grants_page(
+    factory: &dyn VaultUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    collection_id: CollectionId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<KeyGrant>, ApplicationError> {
+    let org_id = {
+        let mut uow = factory.begin().await?;
+        uow.get_collection(collection_id)
+            .await?
+            .ok_or(ApplicationError::NotFound)?
+            .organization_id()
+    };
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_grants_for_collection_page(collection_id, query)
+        .await?)
+}
+
 /// Lists cryptographic key grants for a collection visible to an org member.
 pub async fn list_key_grants(
     factory: &dyn VaultUnitOfWorkFactory,
@@ -596,6 +653,13 @@ pub async fn upload_attachment_chunk(
         .ok_or(ApplicationError::NotFound)?;
     authorize_scope_write(&mut *uow, principal, item.scope(), item.key_version()).await?;
 
+    if ciphertext_chunk.is_empty() || ciphertext_chunk.len() > 64 * 1024 {
+        return Err(ApplicationError::Domain(
+            kagivault_domain::DomainError::InvalidPersistedState {
+                entity: "attachment chunk",
+            },
+        ));
+    }
     att.record_chunk(sequence, is_final)?;
     blobs
         .put_chunk(att.blob_key(), sequence, ciphertext_chunk)

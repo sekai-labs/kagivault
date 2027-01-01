@@ -209,6 +209,8 @@ pub struct SessionSummary {
 pub struct SessionListResponse {
     /// Sessions ordered by issuance time.
     pub sessions: Vec<SessionSummary>,
+    /// Opaque cursor for the next page.
+    pub next_cursor: Option<String>,
 }
 
 /// Request carrying an email-verification token.
@@ -368,6 +370,8 @@ pub struct MachineIdentityDto {
 pub struct MachineIdentityListResponse {
     /// Machine identities.
     pub machines: Vec<MachineIdentityDto>,
+    /// Opaque cursor for the next page.
+    pub next_cursor: Option<String>,
 }
 
 /// Request to remove a second-factor enrollment.

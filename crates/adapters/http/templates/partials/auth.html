@@ -25,9 +25,8 @@
 
       <div id="auth-view">
         <div class="mb-6">
-          <p id="auth-eyebrow" class="kv-auth-eyebrow">Personal vault</p>
           <h1 id="auth-heading" class="kv-auth-title">Sign in to your vault</h1>
-          <p id="auth-subtitle" class="kv-auth-desc">Use your master password and Secret Key to decrypt your vault in this browser.</p>
+          <p id="auth-subtitle" class="kv-auth-desc">Enter your email, master password, and Secret Key.</p>
         </div>
 
         <div id="auth-tabs" class="kv-auth-tabs" role="tablist" aria-label="Authentication mode">
@@ -76,7 +75,7 @@
               </button>
             </div>
             <span id="kv-secret-key-error" class="kv-error hidden" role="alert"></span>
-            <p id="secret-key-hint" class="kv-help">64-character hex key. Used only in this browser; it is never sent to the server and cannot be recovered if lost.</p>
+            <p id="secret-key-hint" class="kv-help">64-character hex key. Save a copy; it cannot be recovered if lost.</p>
             <input id="kv-salt" type="hidden">
             <div id="secret-key-actions" class="kv-auth-actions mt-3 hidden">
               <button id="kv-gen-key" class="kv-btn kv-btn-secondary kv-btn-sm" type="button">
@@ -113,7 +112,7 @@
       <div id="twofactor-panel" class="hidden space-y-4">
         <div>
           <p class="kv-auth-eyebrow">Two-step login</p>
-          <h2 id="twofactor-title" tabindex="-1" class="kv-auth-title">Verify it’s you</h2>
+          <h2 id="twofactor-title" tabindex="-1" class="kv-auth-title">Enter your code</h2>
           <p class="kv-auth-desc">Enter a code from your authenticator app or a recovery code.</p>
         </div>
         <form novalidate id="kv-2fa-form" class="space-y-4">
@@ -142,7 +141,7 @@
         <div>
           <p class="kv-auth-eyebrow text-success-ink">Account created</p>
           <h2 id="onboarding-title" tabindex="-1" class="kv-auth-title">Save your Secret Key</h2>
-          <p class="kv-auth-desc">Your Secret Key is required to unlock your vault on every device. We cannot recover it if you lose it.</p>
+          <p class="kv-auth-desc">You need your Secret Key to unlock your vault on every device. It cannot be recovered if you lose it.</p>
         </div>
         <div class="kv-kit">
           <p class="text-base font-semibold text-ink">Kagivault Emergency Kit</p>
@@ -174,7 +173,7 @@
   <footer class="kv-auth-footer">
     <p class="kv-auth-note">
       <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5 shrink-0" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg>
-      <span>Your master password and Secret Key never leave this browser.</span>
+      <span>Decryption runs locally in this browser.</span>
     </p>
   </footer>
   </div>

@@ -1,6 +1,7 @@
 //! PostgreSQL adapter for `IdentityUnitOfWorkFactory` and `IdentityUnitOfWork`.
 
 use async_trait::async_trait;
+use kagivault_application::pagination::{ListQuery, Page, PageSpec, ValueKind};
 use kagivault_application::{IdentityUnitOfWork, IdentityUnitOfWorkFactory, StoreError};
 use kagivault_domain::{
     Account, AccountId, AccountPublicKeys, CredentialId, CredentialRecord, Device, DeviceId,
@@ -13,6 +14,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::mappers::*;
+use crate::paging::{TenantBind, in_page_order, page_ids, page_uuid, rows_for_keys};
 use crate::{
     PgStore, digest_from, map_error, opt_timestamp_value, timestamp_from, timestamp_value,
 };
@@ -234,6 +236,93 @@ impl IdentityUnitOfWork for PgUnitOfWork {
                 )
             })
             .collect()
+    }
+
+    async fn list_sessions_by_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Session>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                (
+                    "issued_at",
+                    "issued_at",
+                    "(EXTRACT(EPOCH FROM issued_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "last_seen_at",
+                    "last_seen_at",
+                    "(EXTRACT(EPOCH FROM last_seen_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                ("state", "LOWER(state)", "LOWER(state)", ValueKind::Text),
+            ],
+            default_sort: "issued_at",
+            default_desc: true,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "sessions",
+            "account_id = $1",
+            &[TenantBind::Uuid(account_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "sessions",
+            "id, account_id, device_id, state, issued_at, last_seen_at, idle_expires_at, \
+             absolute_expires_at, idle_ttl, token_digest, step_up_at, rotated_from",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let owner: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let device: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let state: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let issued: OffsetDateTime = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let last_seen: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let idle_expires: OffsetDateTime = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let absolute_expires: OffsetDateTime =
+                row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let idle_ttl: i64 = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let token_digest: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+            let step_up: Option<OffsetDateTime> =
+                row.try_get(10).map_err(|_| StoreError::Corrupt)?;
+            let rotated_from: Option<Uuid> = row.try_get(11).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                session_from_parts(
+                    id,
+                    owner,
+                    device,
+                    state,
+                    issued,
+                    last_seen,
+                    idle_expires,
+                    absolute_expires,
+                    idle_ttl,
+                    token_digest,
+                    step_up,
+                    rotated_from,
+                )?,
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_session(&mut self, session: &Session) -> Result<(), StoreError> {
@@ -1038,6 +1127,82 @@ impl IdentityUnitOfWork for PgUnitOfWork {
             out.push(machine);
         }
         Ok(out)
+    }
+
+    async fn list_machine_identities_page(
+        &mut self,
+        organization_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<MachineIdentity>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+                ("id", "id", "id::text", ValueKind::Uuid),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "machine_identities",
+            "organization_id = $1",
+            &[TenantBind::Uuid(organization_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "machine_identities",
+            "id, organization_id, name, token_digest, token_expires_at, scopes, last_used_at, \
+             revoked_at, agreement_public_key, signing_public_key",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let token_digest: Option<Vec<u8>> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let token_expires: Option<OffsetDateTime> =
+                row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let scopes: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let last_used: Option<OffsetDateTime> =
+                row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let revoked: Option<OffsetDateTime> =
+                row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let agreement: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let signing: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+            let mut machine = machine_from_parts(
+                id,
+                org,
+                name,
+                token_digest.as_deref(),
+                token_expires,
+                &scopes,
+                last_used,
+                revoked,
+            )?;
+            let agreement = agreement
+                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                .transpose()?;
+            let signing = signing
+                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+                .transpose()?;
+            machine.restore_public_keys(agreement, signing);
+            hydrated.push((id, machine));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn get_account_keys(

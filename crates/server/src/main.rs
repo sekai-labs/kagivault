@@ -194,7 +194,8 @@ where
     )
     .with_secrets(secrets_factory)
     .with_certificates(store.clone())
-    .with_key_verifier(Arc::new(CryptoKeyBundleVerifier));
+    .with_key_verifier(Arc::new(CryptoKeyBundleVerifier))
+    .with_salt_pepper(*config.server_master_key());
 
     Ok(state)
 }
@@ -310,7 +311,9 @@ where
                 config.dev_mode,
             );
 
-            axum::serve(listener, http_router(state))
+            let app =
+                http_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+            axum::serve(listener, app)
                 .with_graceful_shutdown(async move {
                     #[cfg(unix)]
                     {

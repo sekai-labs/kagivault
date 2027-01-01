@@ -20,6 +20,8 @@ use kagivault_domain::{
 };
 use uuid::Uuid;
 
+use crate::pagination::{KeyValue, ListQuery, Page, page_in_memory};
+
 /// Wall clock supplied by the composition root.
 pub trait Clock: Send + Sync {
     /// Current time.
@@ -181,6 +183,8 @@ pub enum StoreError {
     Conflict,
     /// Stored data violates a domain or schema invariant.
     Corrupt,
+    /// The request carried an invalid filter, sort key, or cursor.
+    InvalidInput,
 }
 
 impl fmt::Display for StoreError {
@@ -189,6 +193,7 @@ impl fmt::Display for StoreError {
             Self::Unavailable => f.write_str("store unavailable"),
             Self::Conflict => f.write_str("store conflict"),
             Self::Corrupt => f.write_str("store contains corrupt data"),
+            Self::InvalidInput => f.write_str("invalid query input"),
         }
     }
 }
@@ -224,6 +229,44 @@ pub trait IdentityUnitOfWork: Send {
         _account_id: AccountId,
     ) -> Result<Vec<Session>, StoreError> {
         Err(StoreError::Unavailable)
+    }
+
+    /// Lists one page of sessions for an account, newest first by default.
+    async fn list_sessions_by_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Session>, StoreError> {
+        let all = self.list_sessions_by_account(account_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "issued_at",
+            true,
+            |s| {
+                format!(
+                    "{} {} {}",
+                    s.id().as_uuid(),
+                    s.state().as_str(),
+                    s.issued_at().as_secs()
+                )
+            },
+            |s, key| match key {
+                "issued_at" => Some((
+                    KeyValue::Timestamp(s.issued_at().as_secs()),
+                    s.id().as_uuid().to_string(),
+                )),
+                "last_seen_at" => Some((
+                    KeyValue::Timestamp(s.last_seen_at().as_secs()),
+                    s.id().as_uuid().to_string(),
+                )),
+                "state" => Some((
+                    KeyValue::Text(s.state().as_str().to_owned()),
+                    s.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     /// Inserts or updates a session.
@@ -345,6 +388,33 @@ pub trait IdentityUnitOfWork: Send {
         Ok(Vec::new())
     }
 
+    /// Lists one page of machine identities, ordered by name by default.
+    async fn list_machine_identities_page(
+        &mut self,
+        organization_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<MachineIdentity>, StoreError> {
+        let all = self.list_machine_identities(organization_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |m| format!("{} {}", m.name().as_str(), m.id().as_uuid()),
+            |m, key| match key {
+                "name" => Some((
+                    KeyValue::Text(m.name().as_str().to_lowercase()),
+                    m.id().as_uuid().to_string(),
+                )),
+                "id" => Some((
+                    KeyValue::Uuid(m.id().as_uuid().to_string()),
+                    m.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
+
     /// Loads the account's self-signed public key bundle.
     async fn get_account_keys(
         &mut self,
@@ -423,6 +493,44 @@ pub trait OrganizationUnitOfWork: Send {
         org_id: OrganizationId,
     ) -> Result<Vec<Membership>, StoreError>;
 
+    /// Lists one page of organization memberships.
+    async fn list_memberships_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Membership>, StoreError> {
+        let all = self.list_memberships(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "created_at",
+            false,
+            |m| {
+                format!(
+                    "{} {} {}",
+                    m.account_id().as_uuid(),
+                    m.role().as_str(),
+                    m.status().as_str()
+                )
+            },
+            |m, key| match key {
+                "created_at" => Some((
+                    KeyValue::Timestamp(m.created_at().as_secs()),
+                    m.id().as_uuid().to_string(),
+                )),
+                "role" => Some((
+                    KeyValue::Text(m.role().as_str().to_owned()),
+                    m.id().as_uuid().to_string(),
+                )),
+                "status" => Some((
+                    KeyValue::Text(m.status().as_str().to_owned()),
+                    m.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
+
     /// Inserts or updates a membership.
     async fn put_membership(&mut self, membership: &Membership) -> Result<(), StoreError>;
 
@@ -434,6 +542,37 @@ pub trait OrganizationUnitOfWork: Send {
         Ok(Vec::new())
     }
 
+    /// Lists one page of organizations for an account.
+    async fn list_organizations_for_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Organization>, StoreError> {
+        let all = self.list_organizations_for_account(account_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |o| format!("{} {}", o.name().as_str(), o.status().as_str()),
+            |o, key| match key {
+                "name" => Some((
+                    KeyValue::Text(o.name().as_str().to_lowercase()),
+                    o.id().as_uuid().to_string(),
+                )),
+                "status" => Some((
+                    KeyValue::Text(o.status().as_str().to_owned()),
+                    o.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(o.created_at().as_secs()),
+                    o.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
+
     /// Lists invitations for an organization.
     async fn list_org_invitations(
         &mut self,
@@ -442,9 +581,71 @@ pub trait OrganizationUnitOfWork: Send {
         Ok(Vec::new())
     }
 
+    /// Lists one page of organization invitations.
+    async fn list_org_invitations_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgInvitation>, StoreError> {
+        let all = self.list_org_invitations(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "email",
+            false,
+            |i| format!("{} {}", i.email().as_str(), i.role().as_str()),
+            |i, key| match key {
+                "email" => Some((
+                    KeyValue::Text(i.email().as_str().to_lowercase()),
+                    i.id().as_uuid().to_string(),
+                )),
+                "role" => Some((
+                    KeyValue::Text(i.role().as_str().to_owned()),
+                    i.id().as_uuid().to_string(),
+                )),
+                "expires_at" => Some((
+                    KeyValue::Timestamp(i.expires_at().as_secs()),
+                    i.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(i.created_at().as_secs()),
+                    i.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
+
     /// Lists groups for an organization.
     async fn list_groups(&mut self, _org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
         Ok(Vec::new())
+    }
+
+    /// Lists one page of organization groups.
+    async fn list_groups_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Group>, StoreError> {
+        let all = self.list_groups(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |g| g.name().as_str().to_owned(),
+            |g, key| match key {
+                "name" => Some((
+                    KeyValue::Text(g.name().as_str().to_lowercase()),
+                    g.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(g.created_at().as_secs()),
+                    g.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     /// Lists policies for an organization.
@@ -453,6 +654,33 @@ pub trait OrganizationUnitOfWork: Send {
         _org_id: OrganizationId,
     ) -> Result<Vec<OrgPolicy>, StoreError> {
         Ok(Vec::new())
+    }
+
+    /// Lists one page of organization policies.
+    async fn list_policies_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgPolicy>, StoreError> {
+        let all = self.list_policies(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "kind",
+            false,
+            |p| p.kind().as_str().to_owned(),
+            |p, key| match key {
+                "kind" => Some((
+                    KeyValue::Text(p.kind().as_str().to_owned()),
+                    p.id().as_uuid().to_string(),
+                )),
+                "updated_at" => Some((
+                    KeyValue::Timestamp(p.updated_at().as_secs()),
+                    p.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     /// Loads a group.
@@ -519,6 +747,47 @@ pub trait OrganizationUnitOfWork: Send {
         org_id: OrganizationId,
         limit: u32,
     ) -> Result<Vec<AuditEvent>, StoreError>;
+
+    /// Lists one page of audit events, newest first by default.
+    async fn list_audit_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<AuditEvent>, StoreError> {
+        let all = self.list_audit(org_id, u32::MAX).await?;
+        page_in_memory(
+            all,
+            query,
+            "occurred_at",
+            true,
+            |e| {
+                format!(
+                    "{} {} {} {}",
+                    e.action(),
+                    e.outcome().as_str(),
+                    e.subject_id().unwrap_or_default(),
+                    e.actor_account_id()
+                        .map(|a| a.as_uuid().to_string())
+                        .unwrap_or_default()
+                )
+            },
+            |e, key| match key {
+                "occurred_at" => Some((
+                    KeyValue::Timestamp(e.occurred_at().as_secs()),
+                    e.id().as_uuid().to_string(),
+                )),
+                "action" => Some((
+                    KeyValue::Text(e.action().to_lowercase()),
+                    e.id().as_uuid().to_string(),
+                )),
+                "outcome" => Some((
+                    KeyValue::Text(e.outcome().as_str().to_owned()),
+                    e.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
 
     /// Enqueues an outbox job (committed in the same UoW).
     async fn enqueue_outbox(&mut self, job: &OutboxJob) -> Result<(), StoreError>;
@@ -613,6 +882,33 @@ pub trait VaultUnitOfWork: Send {
         &mut self,
         org_id: OrganizationId,
     ) -> Result<Vec<Collection>, StoreError>;
+
+    /// Lists one page of organization collections.
+    async fn list_collections_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Collection>, StoreError> {
+        let all = self.list_collections_by_org(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "created_at",
+            false,
+            |c| c.id().as_uuid().to_string(),
+            |c, key| match key {
+                "created_at" => Some((
+                    KeyValue::Timestamp(c.created_at().as_secs()),
+                    c.id().as_uuid().to_string(),
+                )),
+                "current_key_version" => Some((
+                    KeyValue::Int(i64::from(c.current_key_version())),
+                    c.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn put_collection(&mut self, collection: &Collection) -> Result<(), StoreError>;
 
     async fn get_key_grant(&mut self, id: KeyGrantId) -> Result<Option<KeyGrant>, StoreError>;
@@ -620,6 +916,33 @@ pub trait VaultUnitOfWork: Send {
         &mut self,
         collection_id: CollectionId,
     ) -> Result<Vec<KeyGrant>, StoreError>;
+
+    /// Lists one page of key grants for a collection.
+    async fn list_grants_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<KeyGrant>, StoreError> {
+        let all = self.list_grants_for_collection(collection_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "created_at",
+            false,
+            |g| g.recipient_account_id().as_uuid().to_string(),
+            |g, key| match key {
+                "created_at" => Some((
+                    KeyValue::Timestamp(g.created_at().as_secs()),
+                    g.id().as_uuid().to_string(),
+                )),
+                "key_version" => Some((
+                    KeyValue::Int(i64::from(g.key_version())),
+                    g.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn list_grants_for_account(
         &mut self,
         account_id: AccountId,
@@ -650,6 +973,35 @@ pub trait VaultUnitOfWork: Send {
         _collection_id: CollectionId,
     ) -> Result<Vec<CollectionAccessGrant>, StoreError> {
         Ok(Vec::new())
+    }
+
+    /// Lists one page of collection access grants.
+    async fn list_collection_access_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<CollectionAccessGrant>, StoreError> {
+        let all = self
+            .list_collection_access_for_collection(collection_id)
+            .await?;
+        page_in_memory(
+            all,
+            query,
+            "granted_at",
+            false,
+            |g| g.account_id.as_uuid().to_string(),
+            |g, key| match key {
+                "granted_at" => Some((
+                    KeyValue::Timestamp(g.granted_at.as_secs()),
+                    g.account_id.as_uuid().to_string(),
+                )),
+                "account_id" => Some((
+                    KeyValue::Uuid(g.account_id.as_uuid().to_string()),
+                    g.account_id.as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     async fn get_active_rekey(
@@ -708,6 +1060,37 @@ pub trait SecretsUnitOfWork: Send {
         &mut self,
         environment_id: EnvironmentId,
     ) -> Result<Vec<InfraSecret>, StoreError>;
+
+    /// Lists one page of secrets in an environment.
+    async fn list_secrets_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<InfraSecret>, StoreError> {
+        let all = self.list_secrets(env_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |s| s.name().as_str().to_owned(),
+            |s, key| match key {
+                "name" => Some((
+                    KeyValue::Text(s.name().as_str().to_lowercase()),
+                    s.id().as_uuid().to_string(),
+                )),
+                "updated_at" => Some((
+                    KeyValue::Timestamp(s.updated_at().as_secs()),
+                    s.id().as_uuid().to_string(),
+                )),
+                "current_version" => Some((
+                    KeyValue::Int(i64::from(s.current_version())),
+                    s.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn put_secret(&mut self, secret: &InfraSecret) -> Result<(), StoreError>;
 
     async fn get_secret_version(
@@ -729,6 +1112,39 @@ pub trait SecretsUnitOfWork: Send {
     ) -> Result<Vec<IdentityGrant>, StoreError> {
         Ok(Vec::new())
     }
+
+    /// Lists one page of machine identity grants for an environment.
+    async fn list_identity_grants_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<IdentityGrant>, StoreError> {
+        let all = self.list_identity_grants_for_environment(env_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "created_at",
+            false,
+            |g| {
+                format!(
+                    "{} {}",
+                    g.machine_identity_id().as_uuid(),
+                    g.signer_account_id().as_uuid()
+                )
+            },
+            |g, key| match key {
+                "created_at" => Some((
+                    KeyValue::Timestamp(g.created_at().as_secs()),
+                    g.id().as_uuid().to_string(),
+                )),
+                "expires_at" => Some((
+                    KeyValue::Timestamp(g.expires_at().as_secs()),
+                    g.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn list_identity_grants_for_machine(
         &mut self,
         _machine_identity_id: MachineIdentityId,
@@ -742,17 +1158,98 @@ pub trait SecretsUnitOfWork: Send {
     ) -> Result<Vec<Project>, StoreError> {
         Ok(Vec::new())
     }
+
+    /// Lists one page of secret projects for an organization.
+    async fn list_projects_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Project>, StoreError> {
+        let all = self.list_projects_by_org(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |p| p.name().as_str().to_owned(),
+            |p, key| match key {
+                "name" => Some((
+                    KeyValue::Text(p.name().as_str().to_lowercase()),
+                    p.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(p.created_at().as_secs()),
+                    p.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn list_environments_by_project(
         &mut self,
         _project_id: ProjectId,
     ) -> Result<Vec<Environment>, StoreError> {
         Ok(Vec::new())
     }
+
+    /// Lists one page of environments for a project.
+    async fn list_environments_by_project_page(
+        &mut self,
+        project_id: ProjectId,
+        query: &ListQuery,
+    ) -> Result<Page<Environment>, StoreError> {
+        let all = self.list_environments_by_project(project_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "name",
+            false,
+            |e| e.name().as_str().to_owned(),
+            |e, key| match key {
+                "name" => Some((
+                    KeyValue::Text(e.name().as_str().to_lowercase()),
+                    e.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(e.created_at().as_secs()),
+                    e.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     async fn list_secret_versions(
         &mut self,
         _secret_id: InfraSecretId,
     ) -> Result<Vec<SecretVersion>, StoreError> {
         Ok(Vec::new())
+    }
+
+    /// Lists one page of versions for a secret.
+    async fn list_secret_versions_page(
+        &mut self,
+        secret_id: InfraSecretId,
+        query: &ListQuery,
+    ) -> Result<Page<SecretVersion>, StoreError> {
+        let all = self.list_secret_versions(secret_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "version",
+            false,
+            |v| format!("{} v{}", v.secret_id().as_uuid(), v.version()),
+            |v, key| match key {
+                "version" => Some((
+                    KeyValue::Int(i64::from(v.version())),
+                    v.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(v.created_at().as_secs()),
+                    v.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     async fn get_environment_access(
@@ -779,6 +1276,33 @@ pub trait SecretsUnitOfWork: Send {
         _environment_id: EnvironmentId,
     ) -> Result<Vec<EnvironmentAccessGrant>, StoreError> {
         Ok(Vec::new())
+    }
+
+    /// Lists one page of environment access grants.
+    async fn list_environment_access_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<EnvironmentAccessGrant>, StoreError> {
+        let all = self.list_environment_access_for_environment(env_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "granted_at",
+            false,
+            |g| g.account_id.as_uuid().to_string(),
+            |g, key| match key {
+                "granted_at" => Some((
+                    KeyValue::Timestamp(g.granted_at.as_secs()),
+                    g.account_id.as_uuid().to_string(),
+                )),
+                "account_id" => Some((
+                    KeyValue::Uuid(g.account_id.as_uuid().to_string()),
+                    g.account_id.as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
     }
 
     async fn put_rotation_schedule(
@@ -808,6 +1332,78 @@ pub trait CertificateUnitOfWork: Send {
         &mut self,
         org_id: OrganizationId,
     ) -> Result<Vec<Certificate>, StoreError>;
+
+    /// Lists one page of certificates for an organization.
+    async fn list_certificates_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let all = self.list_certificates(org_id).await?;
+        page_in_memory(
+            all,
+            query,
+            "not_after",
+            false,
+            |c| {
+                format!(
+                    "{} {} {} {}",
+                    c.name(),
+                    c.domains().join(" "),
+                    c.issuer(),
+                    c.serial()
+                )
+            },
+            |c, key| match key {
+                "name" => Some((
+                    KeyValue::Text(c.name().to_lowercase()),
+                    c.id().as_uuid().to_string(),
+                )),
+                "not_after" => Some((
+                    KeyValue::Timestamp(c.not_after().as_secs()),
+                    c.id().as_uuid().to_string(),
+                )),
+                "created_at" => Some((
+                    KeyValue::Timestamp(c.created_at().as_secs()),
+                    c.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
+
+    /// Lists one page of certificates expiring at or before `cutoff`.
+    async fn list_certificate_alerts_page(
+        &mut self,
+        org_id: OrganizationId,
+        cutoff: Timestamp,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let all: Vec<Certificate> = self
+            .list_certificates(org_id)
+            .await?
+            .into_iter()
+            .filter(|c| c.not_after() <= cutoff)
+            .collect();
+        page_in_memory(
+            all,
+            query,
+            "not_after",
+            false,
+            |c| format!("{} {}", c.name(), c.domains().join(" ")),
+            |c, key| match key {
+                "not_after" => Some((
+                    KeyValue::Timestamp(c.not_after().as_secs()),
+                    c.id().as_uuid().to_string(),
+                )),
+                "name" => Some((
+                    KeyValue::Text(c.name().to_lowercase()),
+                    c.id().as_uuid().to_string(),
+                )),
+                _ => None,
+            },
+        )
+    }
     /// Appends an audit event in the same unit of work.
     async fn append_audit(&mut self, _event: &AuditEvent) -> Result<(), StoreError> {
         Ok(())

@@ -264,6 +264,74 @@ pub async fn list_projects(
     Ok(uow.list_projects_by_org(org_id).await?)
 }
 
+/// Lists one page of projects in an organization.
+pub async fn list_projects_page(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Project>, ApplicationError> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_projects_by_org_page(org_id, query).await?)
+}
+
+/// Lists one page of environments in a project.
+pub async fn list_environments_page(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    project_id: ProjectId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Environment>, ApplicationError> {
+    let org_id = {
+        let mut uow = factory.begin().await?;
+        org_of_project(&mut *uow, project_id).await?.1
+    };
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_environments_by_project_page(project_id, query)
+        .await?)
+}
+
+/// Lists one page of the current encrypted secret pointers in an environment.
+pub async fn list_environment_secrets_page(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    environment_id: EnvironmentId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<InfraSecret>, ApplicationError> {
+    {
+        let mut uow = factory.begin().await?;
+        authorize_environment(&mut *uow, org_factory, principal, environment_id, false).await?;
+    }
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_secrets_page(environment_id, query).await?)
+}
+
+/// Lists one page of immutable encrypted versions of a secret.
+pub async fn list_secret_versions_page(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    secret_id: InfraSecretId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<SecretVersion>, ApplicationError> {
+    let env_id = {
+        let mut uow = factory.begin().await?;
+        org_of_secret(&mut *uow, secret_id).await?.1
+    };
+    {
+        let mut uow = factory.begin().await?;
+        authorize_environment(&mut *uow, org_factory, principal, env_id, false).await?;
+    }
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_secret_versions_page(secret_id, query).await?)
+}
+
 /// Lists environments in a project.
 pub async fn list_environments(
     factory: &dyn SecretsUnitOfWorkFactory,
@@ -409,6 +477,25 @@ pub async fn list_environment_access(
         .await?)
 }
 
+/// Lists one page of environment permissions.
+pub async fn list_environment_access_page(
+    factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    environment_id: EnvironmentId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<EnvironmentAccessGrant>, ApplicationError> {
+    let org_id = {
+        let mut uow = factory.begin().await?;
+        org_of_environment(&mut *uow, environment_id).await?.1
+    };
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_environment_access_for_environment_page(environment_id, query)
+        .await?)
+}
+
 /// Grants a machine identity scoped, expiring access to `environment_id`.
 #[allow(clippy::too_many_arguments)]
 pub async fn grant_machine_environment(
@@ -534,6 +621,25 @@ pub async fn list_machine_environment_grants(
     require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
     Ok(uow
         .list_identity_grants_for_environment(environment_id)
+        .await?)
+}
+
+/// Lists one page of machine-identity grants for an environment.
+pub async fn list_machine_environment_grants_page(
+    secrets_factory: &dyn SecretsUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    environment_id: EnvironmentId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<IdentityGrant>, ApplicationError> {
+    let org_id = {
+        let mut uow = secrets_factory.begin().await?;
+        org_of_environment(&mut *uow, environment_id).await?.1
+    };
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = secrets_factory.begin().await?;
+    Ok(uow
+        .list_identity_grants_for_environment_page(environment_id, query)
         .await?)
 }
 

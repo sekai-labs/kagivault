@@ -9,7 +9,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](infra/compose.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-orange.svg)](LICENSE)
 
-**Kagivault** is a self-hosted, zero-knowledge password manager, infrastructure secrets vault, and internal PKI/CA suite built in Rust.
+**Kagivault** is a self-hosted password manager, infrastructure secrets vault, and internal PKI/CA suite built in Rust.
 
 > **Security notice:** Kagivault has **not** been independently security audited.
 > Do not use it for real production secrets until an independent audit is completed.
@@ -20,7 +20,7 @@ Source code: https://codeberg.org/sekai-labs/kagivault
 
 ## Key Capabilities
 
-- **Zero-Knowledge Personal & Team Vault:** Client-side encryption in WebAssembly (`XChaCha20-Poly1305` `KGV1` envelopes), Master Password + **Secret Key** authentication via **RFC 9807 OPAQUE**, 2FA (TOTP & recovery codes), and **Travel Mode**.
+- **Personal & Team Vault:** Client-side encryption in WebAssembly (`XChaCha20-Poly1305` `KGV1` envelopes), master password + **Secret Key** authentication via **RFC 9807 OPAQUE**, 2FA (TOTP & recovery codes), and **Travel Mode**.
 - **Organizations & Governance:** Role-based membership, groups, invitations, policies, offboarding, and append-only audit logs.
 - **Infrastructure Secrets (`kagivault-cli`):** Scoped Machine Identities that fetch encrypted environment secrets and inject them directly into child process environments in memory.
 - **Standalone Internal CA (`kagivault-ca` & `kagivault-agent`):** Isolated PKI container with offline Root CA and online Intermediate CA supporting `tls_server`, `mtls_workload`, `db_client`, `client_auth`, and `code_signing` profiles, CRL revocation, and automatic renewal.
@@ -149,5 +149,5 @@ Requires Rust, Docker, Node/npm (Playwright), and OpenSSL.
 
 ## License
 
-- [LICENSE](LICENSE) (GNU AGPL v3.0 — `AGPL-3.0-only`)
+- [LICENSE](LICENSE) (GNU AGPL v3.0, `AGPL-3.0-only`)
 - [NOTICE](NOTICE.md)

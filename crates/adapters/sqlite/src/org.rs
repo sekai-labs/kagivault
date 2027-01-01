@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    Dialect, ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind, finish_rows,
+};
 use kagivault_application::ports::{OrganizationUnitOfWork, OrganizationUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, AuditEventId, AuditOutcome, DisplayName, Email, Group, GroupId,
@@ -11,7 +14,143 @@ use kagivault_domain::{
 };
 use sqlx::{Row as _, Sqlite, Transaction};
 
+use crate::paging::{
+    fetch_page_rows, fetch_rows_in, order_by_key, page_ids, page_sql, tenant_uuid, uuid_keys,
+};
 use crate::{SqliteStore, digest_from, map_error, timestamp_parse, timestamp_text, uuid_from};
+
+const MEMBERSHIPS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+        ("role", "LOWER(role)", "LOWER(role)", ValueKind::Text),
+        ("status", "LOWER(status)", "LOWER(status)", ValueKind::Text),
+    ],
+    default_sort: "created_at",
+    default_desc: false,
+    id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+};
+
+const ORGANIZATIONS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("name", "LOWER(o.name)", "LOWER(o.name)", ValueKind::Text),
+        (
+            "status",
+            "LOWER(o.status)",
+            "LOWER(o.status)",
+            ValueKind::Text,
+        ),
+        (
+            "created_at",
+            "o.created_at",
+            "unixepoch(o.created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("o.id", "LOWER(HEX(o.id))", ValueKind::Uuid),
+};
+
+const INVITATIONS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("email", "LOWER(email)", "LOWER(email)", ValueKind::Text),
+        ("role", "LOWER(role)", "LOWER(role)", ValueKind::Text),
+        (
+            "expires_at",
+            "expires_at",
+            "unixepoch(expires_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "email",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const GROUPS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const POLICIES_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("kind", "LOWER(kind)", "LOWER(kind)", ValueKind::Text),
+        (
+            "updated_at",
+            "updated_at",
+            "unixepoch(updated_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "kind",
+    default_desc: false,
+    id: ("LOWER(kind)", "LOWER(kind)", ValueKind::Text),
+};
+
+const AUDIT_PAGE: PageSpec<'static> = PageSpec {
+    search: &[
+        SearchCol {
+            expr: "action",
+            hex_uuid: false,
+        },
+        SearchCol {
+            expr: "outcome",
+            hex_uuid: false,
+        },
+        SearchCol {
+            expr: "subject_id",
+            hex_uuid: false,
+        },
+        SearchCol {
+            expr: "HEX(actor_account_id)",
+            hex_uuid: true,
+        },
+    ],
+    sorts: &[
+        (
+            "occurred_at",
+            "occurred_at",
+            "unixepoch(occurred_at)",
+            ValueKind::Timestamp,
+        ),
+        ("action", "LOWER(action)", "LOWER(action)", ValueKind::Text),
+        (
+            "outcome",
+            "LOWER(outcome)",
+            "LOWER(outcome)",
+            ValueKind::Text,
+        ),
+    ],
+    default_sort: "occurred_at",
+    default_desc: true,
+    id: ("seq", "seq", ValueKind::Int),
+};
 
 impl SqliteStore {
     /// Deletes all Organization, Audit, and Outbox rows. Used by contract tests.
@@ -182,6 +321,41 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
                 ))
             })
             .collect()
+    }
+
+    async fn list_memberships_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Membership>, StoreError> {
+        let plan = MEMBERSHIPS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM memberships WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let account_ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, account_id, role, status, created_at, revoked_at",
+            "memberships",
+            "account_id",
+            " AND organization_id = ?",
+            uuid_keys(&account_ids),
+            vec![tenant_uuid(org_id.as_uuid())],
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let membership = membership_from_row(row)?;
+            hydrated.push((membership.account_id().as_uuid(), membership));
+        }
+        let items = order_by_key(&account_ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_membership(&mut self, m: &Membership) -> Result<(), StoreError> {
@@ -609,6 +783,45 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
             .collect()
     }
 
+    async fn list_audit_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<AuditEvent>, StoreError> {
+        let plan = AUDIT_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM audit_events WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let seqs = ids
+            .iter()
+            .map(|raw| raw.parse::<i64>().map_err(|_| StoreError::Corrupt))
+            .collect::<Result<Vec<i64>, StoreError>>()?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, actor_account_id, subject_id, action, outcome, \
+             metadata, occurred_at, seq",
+            "audit_events",
+            "seq",
+            "",
+            seqs.iter().map(|seq| SqlValue::Int(*seq)).collect(),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let seq: i64 = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((seq, audit_from_row(row)?));
+        }
+        let items = order_by_key(&seqs, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn enqueue_outbox(&mut self, job: &OutboxJob) -> Result<(), StoreError> {
         let id = job.id().as_uuid();
         let topic = job.topic();
@@ -784,6 +997,42 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
         Ok(out)
     }
 
+    async fn list_organizations_for_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Organization>, StoreError> {
+        let plan = ORGANIZATIONS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM memberships m JOIN organizations o ON o.id = m.organization_id \
+             WHERE m.account_id = ? AND m.status = 'active'{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(account_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, name, status, created_at, updated_at",
+            "organizations",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let org = organization_from_row(row)?;
+            hydrated.push((org.id().as_uuid(), org));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_org_invitations(
         &mut self,
         org_id: OrganizationId,
@@ -807,6 +1056,42 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
         Ok(out)
     }
 
+    async fn list_org_invitations_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgInvitation>, StoreError> {
+        let plan = INVITATIONS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM org_invitations WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, email, role, token_digest, created_at, expires_at, \
+             accepted_at, accepted_by, revoked_at",
+            "org_invitations",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let invitation = org_invitation_from_row(row)?;
+            hydrated.push((invitation.id().as_uuid(), invitation));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_groups(&mut self, org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
         let org = org_id.as_uuid();
         let rows = sqlx::query("SELECT id FROM groups WHERE organization_id = ?")
@@ -822,6 +1107,41 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_groups_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Group>, StoreError> {
+        let plan = GROUPS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM groups WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, name, created_at",
+            "groups",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let group = group_from_row(row)?;
+            hydrated.push((group.id().as_uuid(), group));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_policies(
@@ -845,10 +1165,138 @@ impl OrganizationUnitOfWork for SqliteOrgUow {
         Ok(out)
     }
 
+    async fn list_policies_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgPolicy>, StoreError> {
+        let plan = POLICIES_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM org_policies WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, kind, enabled, config_json, updated_at",
+            "org_policies",
+            "kind",
+            " AND organization_id = ?",
+            ids.iter().map(|raw| SqlValue::Text(raw.clone())).collect(),
+            vec![tenant_uuid(org_id.as_uuid())],
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let policy = policy_from_row(row)?;
+            hydrated.push((policy.kind().as_str().to_owned(), policy));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn organization_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Organization, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let status: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let updated: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    Ok(Organization::restore(
+        OrganizationId::from_uuid(uuid_from(&id)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        org_status_from(&status)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(Some(&updated))?.ok_or(StoreError::Corrupt)?,
+    ))
+}
+
+fn membership_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Membership, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let account: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let role: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let status: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<String> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    Ok(Membership::restore(
+        MembershipId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        AccountId::from_uuid(uuid_from(&account)?),
+        role_from(&role)?,
+        membership_status_from(&status)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(revoked.as_deref())?,
+    ))
+}
+
+fn group_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Group, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    Ok(Group::create(
+        GroupId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    ))
+}
+
+fn org_invitation_from_row(row: sqlx::sqlite::SqliteRow) -> Result<OrgInvitation, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let email: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let role: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let digest: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let expires: String = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let accepted_at: Option<String> = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    let accepted_by: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<String> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+    OrgInvitation::restore(
+        OrgInvitationId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        Email::parse(&email).map_err(|_| StoreError::Corrupt)?,
+        role_from(&role)?,
+        digest_from(&digest)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(Some(&expires))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(accepted_at.as_deref())?,
+        accepted_by
+            .as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(AccountId::from_uuid),
+        timestamp_parse(revoked.as_deref())?,
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn policy_from_row(row: sqlx::sqlite::SqliteRow) -> Result<OrgPolicy, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let kind: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let enabled: i64 = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let config_json: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let updated: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    Ok(OrgPolicy::new(
+        PolicyId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        policy_kind_from(&kind)?,
+        enabled != 0,
+        config_json,
+        timestamp_parse(Some(&updated))?.ok_or(StoreError::Corrupt)?,
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -924,6 +1372,35 @@ fn outcome_from(code: &str) -> Result<AuditOutcome, StoreError> {
         "failed" => Ok(AuditOutcome::Failed),
         _ => Err(StoreError::Corrupt),
     }
+}
+
+fn audit_from_row(row: sqlx::sqlite::SqliteRow) -> Result<AuditEvent, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let organization: Option<Vec<u8>> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let actor: Option<Vec<u8>> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let subject: Option<String> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let action: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let outcome: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let metadata: String = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let occurred: String = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    Ok(AuditEvent::record(
+        AuditEventId::from_uuid(uuid_from(&id)?),
+        organization
+            .as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(OrganizationId::from_uuid),
+        actor
+            .as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(AccountId::from_uuid),
+        subject,
+        action,
+        outcome_from(&outcome)?,
+        metadata,
+        timestamp_parse(Some(&occurred))?.ok_or(StoreError::Corrupt)?,
+    ))
 }
 
 fn outbox_state_from(code: &str) -> Result<OutboxJobState, StoreError> {

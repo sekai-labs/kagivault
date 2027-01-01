@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    Dialect, ListQuery, Page, PageSpec, SearchCol, ValueKind, finish_rows,
+};
 use kagivault_application::ports::{SecretsUnitOfWork, SecretsUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, DisplayName, Environment, EnvironmentAccessGrant, EnvironmentId,
@@ -10,7 +13,140 @@ use kagivault_domain::{
 };
 use sqlx::{Row as _, Sqlite, Transaction};
 
+use crate::paging::{
+    fetch_page_rows, fetch_rows_in, order_by_key, page_ids, page_sql, tenant_uuid, uuid_keys,
+};
 use crate::{SqliteStore, map_error, timestamp_parse, timestamp_text, uuid_from};
+
+const PROJECTS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[SearchCol {
+        expr: "name",
+        hex_uuid: false,
+    }],
+    sorts: &[
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const ENVIRONMENTS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[SearchCol {
+        expr: "name",
+        hex_uuid: false,
+    }],
+    sorts: &[
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const SECRETS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[SearchCol {
+        expr: "name",
+        hex_uuid: false,
+    }],
+    sorts: &[
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        (
+            "updated_at",
+            "updated_at",
+            "unixepoch(updated_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "current_version",
+            "current_version",
+            "current_version",
+            ValueKind::Int,
+        ),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const SECRET_VERSIONS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("version", "version", "version", ValueKind::Int),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "version",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const ENV_ACCESS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        (
+            "granted_at",
+            "granted_at",
+            "unixepoch(granted_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "account_id",
+            "account_id",
+            "LOWER(HEX(account_id))",
+            ValueKind::Uuid,
+        ),
+    ],
+    default_sort: "granted_at",
+    default_desc: false,
+    id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+};
+
+const IDENTITY_GRANTS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[
+        SearchCol {
+            expr: "HEX(machine_identity_id)",
+            hex_uuid: true,
+        },
+        SearchCol {
+            expr: "HEX(signer_account_id)",
+            hex_uuid: true,
+        },
+    ],
+    sorts: &[
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "expires_at",
+            "expires_at",
+            "unixepoch(expires_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "created_at",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
 
 impl SqliteStore {
     /// Deletes all Infrastructure Secrets rows. Used by contract tests.
@@ -248,6 +384,41 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
             .collect()
     }
 
+    async fn list_secrets_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<InfraSecret>, StoreError> {
+        let plan = SECRETS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM infra_secrets WHERE environment_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(env_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, environment_id, name, current_version, latest_version, created_at, updated_at",
+            "infra_secrets",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let secret = secret_from_row(row)?;
+            hydrated.push((secret.id().as_uuid(), secret));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn put_secret(&mut self, secret: &InfraSecret) -> Result<(), StoreError> {
         let id = secret.id().as_uuid();
         let id = id.as_bytes().as_slice();
@@ -445,6 +616,41 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
         Ok(())
     }
 
+    async fn list_environment_access_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<EnvironmentAccessGrant>, StoreError> {
+        let plan = ENV_ACCESS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM environment_access WHERE environment_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(env_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let account_ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "environment_id, account_id, can_read, can_write, granted_at, revoked_at",
+            "environment_access",
+            "account_id",
+            " AND environment_id = ?",
+            uuid_keys(&account_ids),
+            vec![tenant_uuid(env_id.as_uuid())],
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let grant = env_access_from_row(row)?;
+            hydrated.push((grant.account_id.as_uuid(), grant));
+        }
+        let items = order_by_key(&account_ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn put_rotation_schedule(&mut self, sched: &RotationSchedule) -> Result<(), StoreError> {
         let id = sched.id.as_uuid();
         let id = id.as_bytes().as_slice();
@@ -537,6 +743,42 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
         Ok(out)
     }
 
+    async fn list_identity_grants_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<IdentityGrant>, StoreError> {
+        let plan = IDENTITY_GRANTS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM identity_grants WHERE environment_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(env_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, machine_identity_id, environment_id, payload, signature, expires_at, \
+             revoked_at, created_at, signer_account_id",
+            "identity_grants",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let grant = identity_grant_from_row(row)?;
+            hydrated.push((grant.id().as_uuid(), grant));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_identity_grants_for_machine(
         &mut self,
         machine_identity_id: MachineIdentityId,
@@ -587,6 +829,41 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
         Ok(out)
     }
 
+    async fn list_projects_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Project>, StoreError> {
+        let plan = PROJECTS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM secret_projects WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, name, created_at",
+            "secret_projects",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let project = project_from_row(row)?;
+            hydrated.push((project.id().as_uuid(), project));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_environments_by_project(
         &mut self,
         project_id: ProjectId,
@@ -610,6 +887,41 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
         Ok(out)
     }
 
+    async fn list_environments_by_project_page(
+        &mut self,
+        project_id: ProjectId,
+        query: &ListQuery,
+    ) -> Result<Page<Environment>, StoreError> {
+        let plan = ENVIRONMENTS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM secret_environments WHERE project_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(project_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, project_id, name, created_at",
+            "secret_environments",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let env = environment_from_row(row)?;
+            hydrated.push((env.id().as_uuid(), env));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_secret_versions(
         &mut self,
         secret_id: InfraSecretId,
@@ -631,6 +943,41 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_secret_versions_page(
+        &mut self,
+        secret_id: InfraSecretId,
+        query: &ListQuery,
+    ) -> Result<Page<SecretVersion>, StoreError> {
+        let plan = SECRET_VERSIONS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM secret_versions WHERE secret_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(secret_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, secret_id, version, envelope, wrapped_version_key, created_at",
+            "secret_versions",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let version = secret_version_from_row(row)?;
+            hydrated.push((version.id().as_uuid(), version));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn get_environment_access(
@@ -737,6 +1084,101 @@ impl SecretsUnitOfWork for SqliteSecretsUow {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn project_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Project, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    Ok(Project::create(
+        ProjectId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    ))
+}
+
+fn environment_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Environment, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let project: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    Ok(Environment::create(
+        EnvironmentId::from_uuid(uuid_from(&id)?),
+        ProjectId::from_uuid(uuid_from(&project)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    ))
+}
+
+fn secret_from_row(row: sqlx::sqlite::SqliteRow) -> Result<InfraSecret, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let environment: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let current_version: i64 = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let latest_version: i64 = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let updated: String = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    Ok(InfraSecret::restore(
+        InfraSecretId::from_uuid(uuid_from(&id)?),
+        EnvironmentId::from_uuid(uuid_from(&environment)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(current_version).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(latest_version).map_err(|_| StoreError::Corrupt)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(Some(&updated))?.ok_or(StoreError::Corrupt)?,
+    ))
+}
+
+fn secret_version_from_row(row: sqlx::sqlite::SqliteRow) -> Result<SecretVersion, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let secret: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let version: i64 = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let envelope: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let wrapped_version_key: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    SecretVersion::create(
+        SecretVersionId::from_uuid(uuid_from(&id)?),
+        InfraSecretId::from_uuid(uuid_from(&secret)?),
+        u32::try_from(version).map_err(|_| StoreError::Corrupt)?,
+        OpaqueRecord::new(envelope).map_err(|_| StoreError::Corrupt)?,
+        OpaqueRecord::new(wrapped_version_key).map_err(|_| StoreError::Corrupt)?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn identity_grant_from_row(row: sqlx::sqlite::SqliteRow) -> Result<IdentityGrant, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let machine: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let environment: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let payload: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let signature: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let expires: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<String> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    let signer: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+    let signature: [u8; 64] = signature
+        .as_slice()
+        .try_into()
+        .map_err(|_| StoreError::Corrupt)?;
+    let machine = MachineIdentityId::from_uuid(uuid_from(&machine)?);
+    let mut grant = IdentityGrant::restore(
+        IdentityGrantId::from_uuid(uuid_from(&id)?),
+        machine,
+        EnvironmentId::from_uuid(uuid_from(&environment)?),
+        OpaqueRecord::new(payload).map_err(|_| StoreError::Corrupt)?,
+        signature,
+        AccountId::from_uuid(machine.as_uuid()),
+        timestamp_parse(Some(&expires))?.ok_or(StoreError::Corrupt)?,
+        timestamp_parse(revoked.as_deref())?,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    );
+    if let Some(bytes) = signer {
+        grant.restore_signer(AccountId::from_uuid(uuid_from(&bytes)?));
+    }
+    Ok(grant)
 }
 
 fn env_access_from_row(row: sqlx::sqlite::SqliteRow) -> Result<EnvironmentAccessGrant, StoreError> {

@@ -3,15 +3,15 @@
 use std::convert::Infallible;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use kagivault_application::ApplicationError;
 use kagivault_application::vault::{
     create_collection, create_item, create_personal_vault, delete_item,
-    get_travel_mode as load_travel_mode, list_collection_access, list_key_grants,
-    list_org_collections, revoke_collection_access, set_collection_access, set_travel_mode,
+    get_travel_mode as load_travel_mode, list_collection_access_page, list_key_grants_page,
+    list_org_collections_page, revoke_collection_access, set_collection_access, set_travel_mode,
     start_attachment_upload, sync_vault, update_item, upload_attachment_chunk, upload_key_grant,
 };
 use kagivault_domain::{
@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{authenticate_request, map_app_err};
+use crate::handlers::list::{ListParams, list_query};
 use crate::json::ApiJson;
 
 pub(crate) async fn post_create_vault(
@@ -91,8 +92,10 @@ pub(crate) async fn get_org_collections(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<CollectionListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let vault_factory = state
         .vault_factory
         .as_ref()
@@ -101,16 +104,18 @@ pub(crate) async fn get_org_collections(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let cols = list_org_collections(
+    let page = list_org_collections_page(
         &**vault_factory,
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(CollectionListResponse {
-        collections: cols
+        collections: page
+            .items
             .into_iter()
             .map(|c| CollectionDto {
                 id: c.id().as_uuid(),
@@ -121,6 +126,7 @@ pub(crate) async fn get_org_collections(
                 created_at: c.created_at().as_secs(),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -186,8 +192,10 @@ pub(crate) async fn get_collection_access(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(collection_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<CollectionAccessListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let vault_factory = state
         .vault_factory
         .as_ref()
@@ -196,16 +204,18 @@ pub(crate) async fn get_collection_access(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let grants = list_collection_access(
+    let page = list_collection_access_page(
         &**vault_factory,
         &**org_factory,
         auth.session.account_id(),
         CollectionId::from_uuid(collection_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(CollectionAccessListResponse {
-        grants: grants
+        grants: page
+            .items
             .into_iter()
             .map(|g| CollectionAccessDto {
                 organization_id: g.organization_id.as_uuid(),
@@ -216,6 +226,7 @@ pub(crate) async fn get_collection_access(
                 revoked_at: g.revoked_at.map(|t| t.as_secs()),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -286,8 +297,10 @@ pub(crate) async fn get_collection_grants(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(collection_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<KeyGrantListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let vault_factory = state
         .vault_factory
         .as_ref()
@@ -296,16 +309,18 @@ pub(crate) async fn get_collection_grants(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let grants = list_key_grants(
+    let page = list_key_grants_page(
         &**vault_factory,
         &**org_factory,
         auth.session.account_id(),
         CollectionId::from_uuid(collection_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(KeyGrantListResponse {
-        grants: grants
+        grants: page
+            .items
             .into_iter()
             .map(|g| KeyGrantDto {
                 id: g.id().as_uuid(),
@@ -320,6 +335,7 @@ pub(crate) async fn get_collection_grants(
                 revoked_at: g.revoked_at().map(|t| t.as_secs()),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 

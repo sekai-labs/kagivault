@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{ListQuery, Page, PageSpec, SearchCol, ValueKind};
 use kagivault_application::ports::{VaultUnitOfWork, VaultUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionAccessGrant,
@@ -13,6 +14,7 @@ use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::paging::{TenantBind, in_page_order, page_ids, page_uuid, rows_for_keys};
 use crate::{PgStore, map_error, opt_timestamp_value, timestamp_from, timestamp_value};
 
 impl PgStore {
@@ -205,6 +207,78 @@ impl VaultUnitOfWork for PostgresVaultUow {
             .collect()
     }
 
+    async fn list_collections_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Collection>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "current_key_version",
+                    "current_key_version",
+                    "current_key_version",
+                    ValueKind::Int,
+                ),
+            ],
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "collections",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "collections",
+            "id, organization_id, encrypted_metadata, current_key_version, travel_safe, created_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let metadata: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let key_version: i32 = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let travel_safe: bool = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                Collection::restore(
+                    CollectionId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    OpaqueRecord::new(metadata).map_err(|_| StoreError::Corrupt)?,
+                    u32::try_from(key_version).map_err(|_| StoreError::Corrupt)?,
+                    travel_safe,
+                    timestamp_from(created),
+                )
+                .map_err(|_| StoreError::Corrupt)?,
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn put_collection(&mut self, col: &Collection) -> Result<(), StoreError> {
         let id = col.id().as_uuid();
         let org = col.organization_id().as_uuid();
@@ -297,6 +371,85 @@ impl VaultUnitOfWork for PostgresVaultUow {
                 )
             })
             .collect()
+    }
+
+    async fn list_grants_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<KeyGrant>, StoreError> {
+        let spec = PageSpec {
+            search: &[SearchCol {
+                expr: "REPLACE(recipient_account_id::text, '-', '')",
+                hex_uuid: true,
+            }],
+            sorts: &[
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                ("key_version", "key_version", "key_version", ValueKind::Int),
+            ],
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "key_grants",
+            "collection_id = $1",
+            &[TenantBind::Uuid(collection_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "key_grants",
+            "id, organization_id, collection_id, recipient_account_id, grantor_account_id, \
+             key_version, payload, signature, created_at, revoked_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let collection: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let recipient: Uuid = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let grantor: Uuid = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let key_version: i32 = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let payload: Vec<u8> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let signature: Vec<u8> = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let revoked: Option<OffsetDateTime> =
+                row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                grant_from_parts(
+                    id,
+                    org,
+                    collection,
+                    recipient,
+                    grantor,
+                    key_version,
+                    payload,
+                    &signature,
+                    created,
+                    revoked,
+                )?,
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_grants_for_account(
@@ -795,6 +948,65 @@ impl VaultUnitOfWork for PostgresVaultUow {
         .await
         .map_err(map_error)?;
         rows.into_iter().map(collection_access_from_row).collect()
+    }
+
+    async fn list_collection_access_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<CollectionAccessGrant>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                (
+                    "granted_at",
+                    "granted_at",
+                    "(EXTRACT(EPOCH FROM granted_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "account_id",
+                    "account_id",
+                    "account_id::text",
+                    ValueKind::Uuid,
+                ),
+            ],
+            default_sort: "granted_at",
+            default_desc: false,
+            id: ("account_id", "account_id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "collection_access",
+            "collection_id = $1",
+            &[TenantBind::Uuid(collection_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "collection_access",
+            "organization_id, collection_id, account_id, can_write, granted_at, revoked_at",
+            "account_id",
+            Some((
+                "collection_id = $2",
+                TenantBind::Uuid(collection_id.as_uuid()),
+            )),
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let account: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((account, collection_access_from_row(row)?));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {

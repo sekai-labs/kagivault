@@ -288,6 +288,9 @@ pub(crate) fn map_app_err(state: &AppState, err: ApplicationError) -> Response {
         ApplicationError::Domain(_) | ApplicationError::Crypto => {
             (StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest)
         }
+        ApplicationError::Store(kagivault_application::StoreError::InvalidInput) => {
+            (StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest)
+        }
         ApplicationError::Store(_) => (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal),
     };
     api_error(status, code, state.ids.next_uuid())

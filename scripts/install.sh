@@ -54,12 +54,14 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "Downloading ${ARCHIVE} from ${DOWNLOAD_URL}..."
 curl -fsSL "$DOWNLOAD_URL" -o "${TMP_DIR}/${ARCHIVE}"
 
-if curl -fsSL "$CHECKSUM_URL" -o "${TMP_DIR}/sha256sums.txt" 2>/dev/null; then
-  if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$TMP_DIR" && grep " ${ARCHIVE}\$" sha256sums.txt | sha256sum -c -)
-  elif command -v shasum >/dev/null 2>&1; then
-    (cd "$TMP_DIR" && grep " ${ARCHIVE}\$" sha256sums.txt | shasum -a 256 -c -)
-  fi
+curl -fsSL "$CHECKSUM_URL" -o "${TMP_DIR}/sha256sums.txt"
+if command -v sha256sum >/dev/null 2>&1; then
+  (cd "$TMP_DIR" && grep " ${ARCHIVE}\$" sha256sums.txt | sha256sum -c -)
+elif command -v shasum >/dev/null 2>&1; then
+  (cd "$TMP_DIR" && grep " ${ARCHIVE}\$" sha256sums.txt | shasum -a 256 -c -)
+else
+  echo "A SHA-256 checksum tool (sha256sum or shasum) is required to verify ${ARCHIVE}" >&2
+  exit 1
 fi
 
 mkdir -p "$INSTALL_DIR"

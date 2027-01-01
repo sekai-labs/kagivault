@@ -90,7 +90,7 @@ mkdir -p "$root/web-assets"
 wasm-bindgen --target web --out-dir "$root/web-assets" \
   "$root/target/wasm32-unknown-unknown/release/kagivault_web_wasm.wasm"
 
-echo "==> Playwright browser, extension, and screenshots"
+echo "==> Playwright browser and extension tests"
 if [[ ! -d tests/e2e/node_modules/playwright-core ]]; then
   (cd tests/e2e && npm install --no-audit --no-fund)
 fi

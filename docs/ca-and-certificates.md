@@ -20,7 +20,7 @@ Kagivault separates **certificate issuance** (`kagivault-ca`) from **vault/inven
 
 ## Enrolling & Auto-Renewing with `kagivault-agent`
 
-Private keys are always generated locally on the target machine and never leave it.
+Private keys are generated on the target machine and do not leave it.
 
 ### One-shot Enrollment
 

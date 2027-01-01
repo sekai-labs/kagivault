@@ -15,6 +15,7 @@ use uuid::Uuid;
 pub mod certificate;
 pub mod identity;
 pub mod org;
+mod paging;
 pub mod secrets;
 pub mod vault;
 

@@ -28,7 +28,16 @@ impl Attachment {
         quota_limit_bytes: u64,
         now: Timestamp,
     ) -> Result<Self, DomainError> {
-        if chunk_count == 0 || total_bytes > quota_limit_bytes || blob_key.is_empty() {
+        // Every chunk is at most 64 KiB; bounding the declared chunk count by
+        // the quota keeps the worst-case stored bytes within the quota.
+        const MAX_CHUNK_BYTES: u64 = 64 * 1024;
+        let max_chunks = quota_limit_bytes.div_ceil(MAX_CHUNK_BYTES);
+        if chunk_count == 0
+            || total_bytes == 0
+            || total_bytes > quota_limit_bytes
+            || chunk_count > max_chunks
+            || blob_key.is_empty()
+        {
             return Err(DomainError::InvalidPersistedState {
                 entity: "attachment",
             });
@@ -133,5 +142,29 @@ impl Attachment {
             self.finalized = true;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids() -> (AttachmentId, ItemId) {
+        (
+            AttachmentId::from_uuid(uuid::Uuid::from_u128(1)),
+            ItemId::from_uuid(uuid::Uuid::from_u128(2)),
+        )
+    }
+
+    #[test]
+    fn rejects_zero_total_and_excessive_chunk_counts() {
+        let (id, item) = ids();
+        let now = Timestamp::from_secs(1);
+        assert!(Attachment::start(id, item, "att/x".into(), 0, 1, 50 * 1024 * 1024, now).is_err());
+        assert!(
+            Attachment::start(id, item, "att/x".into(), 10, 100_000, 50 * 1024 * 1024, now)
+                .is_err()
+        );
+        assert!(Attachment::start(id, item, "att/x".into(), 10, 2, 50 * 1024 * 1024, now).is_ok());
     }
 }

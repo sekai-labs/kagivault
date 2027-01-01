@@ -30,8 +30,6 @@ fn decode_invitation_token(token: &[u8]) -> Result<Vec<u8>, ApplicationError> {
 
 const SESSION_TOKEN_LEN: usize = 32;
 const INVITE_TOKEN_LEN: usize = 32;
-const MAX_LOGIN_FAILURES: u32 = 5;
-const LOCKOUT_DURATION_SECS: u64 = 300;
 
 /// Output of creating an invitation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,9 +105,6 @@ pub async fn register_start(
     opaque_request: &[u8],
 ) -> Result<RegisterStartOutput, ApplicationError> {
     let mut uow = factory.begin().await?;
-    if uow.find_account_by_email(email.as_str()).await?.is_some() {
-        return Err(ApplicationError::Conflict);
-    }
     if invite_only {
         let token = invite_token.ok_or(ApplicationError::Forbidden)?;
         let decoded = decode_invitation_token(token)?;
@@ -122,6 +117,8 @@ pub async fn register_start(
             return Err(ApplicationError::Forbidden);
         }
     }
+    // For an existing email, still return a well-formed OPAQUE registration
+    // response tied to a throwaway id so callers cannot enumerate accounts.
     let account_id = AccountId::from_uuid(ids.next_uuid());
     let opaque_response = opaque
         .registration_start(account_id.as_uuid().as_bytes(), opaque_request)
@@ -542,12 +539,9 @@ pub async fn login_finish(
         .login_finish(opaque_state, opaque_finalization)
         .is_err()
     {
-        cred.record_failure(
-            now,
-            MAX_LOGIN_FAILURES,
-            Seconds::from_secs(LOCKOUT_DURATION_SECS),
-        )?;
-        uow.put_credential(&cred).await?;
+        // Do not persist an account-wide lockout from an unauthenticated
+        // finish: attackers could otherwise lock out a known email. Brute-force
+        // protection is enforced by per-client rate limiting at the edge.
         uow.record_event(&DomainEvent::LoginFailed { account_id, now })
             .await?;
         uow.commit().await?;

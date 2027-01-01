@@ -21,14 +21,24 @@
     <section id="lock-view" class="card">
       <label for="passphrase">Vault passphrase</label>
       <input id="passphrase" type="password" autocomplete="current-password" aria-describedby="passphrase-hint">
-      <p id="passphrase-hint" class="muted small">Items stay encrypted in this browser. The passphrase never leaves the extension.</p>
+      <p id="passphrase-hint" class="muted small">Stored encrypted in this browser.</p>
       <button id="unlock" type="button" class="primary">Unlock</button>
+    </section>
+
+    <section id="sync-view" class="card">
+      <div class="row">
+        <h2>Server sync</h2>
+        <span id="sync-status" class="muted small">Local only</span>
+      </div>
+      <label for="server-url">Kagivault server URL</label>
+      <input id="server-url" type="url" placeholder="http://127.0.0.1:28080">
+      <button id="server-check" type="button" class="ghost small-btn">Check connection</button>
     </section>
 
     <section id="vault-view" class="hidden">
       <div class="card">
         <p class="small muted">Active tab origin</p>
-        <p id="active-origin" class="mono">Checking…</p>
+        <p id="active-origin" class="mono">Checking</p>
         <p id="idn-warning" class="banner warning hidden">Internationalized domain name detected: check the punycode spelling before filling.</p>
       </div>
 

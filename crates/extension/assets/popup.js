@@ -3,6 +3,9 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const STORAGE_KEY = "kagivault.vault.v1";
 const SALT_KEY = "kagivault.vault.salt.v1";
+const ITER_KEY = "kagivault.vault.iterations.v1";
+const PBKDF2_ITERATIONS = 600000;
+const PBKDF2_LEGACY_ITERATIONS = 120000;
 
 const $ = (id) => document.getElementById(id);
 let derivedKey = null;
@@ -32,9 +35,20 @@ function b64ToBytes(text) {
 }
 async function deriveKey(passphrase, salt) {
   let saltBytes = salt;
+  let iterations;
   if (!saltBytes) {
     saltBytes = crypto.getRandomValues(new Uint8Array(16));
-    await api.storage.local.set({ [SALT_KEY]: bytesToB64(saltBytes) });
+    iterations = PBKDF2_ITERATIONS;
+    await api.storage.local.set({
+      [SALT_KEY]: bytesToB64(saltBytes),
+      [ITER_KEY]: iterations,
+    });
+  } else {
+    const stored = (await api.storage.local.get(ITER_KEY))[ITER_KEY];
+    iterations = Number.isInteger(stored) && stored > 0 ? stored : PBKDF2_LEGACY_ITERATIONS;
+    if (!stored) {
+      await api.storage.local.set({ [ITER_KEY]: iterations });
+    }
   }
   const base = await crypto.subtle.importKey(
     "raw",
@@ -44,7 +58,7 @@ async function deriveKey(passphrase, salt) {
     ["deriveKey"]
   );
   return crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: saltBytes, iterations: 120000, hash: "SHA-256" },
+    { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
     base,
     { name: "AES-GCM", length: 256 },
     false,
@@ -79,7 +93,7 @@ async function loadItems() {
 function canonicalOrigin(raw) {
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.protocol !== "https:") return null;
     return url.origin;
   } catch {
     return null;
@@ -257,4 +271,23 @@ $("add-form").addEventListener("submit", async (e) => {
 });
 api.tabs.onActivated?.addListener(() => {
   if (derivedKey) refreshActiveOrigin();
+});
+$("server-check")?.addEventListener("click", async () => {
+  clearBanner();
+  const raw = ($("server-url")?.value || "").trim().replace(/\/+$/, "");
+  if (!raw) {
+    showBanner("Enter your Kagivault server URL.");
+    return;
+  }
+  try {
+    const res = await fetch(`${raw}/api/v1/version`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    await api.storage.local.set({ "kagivault.server.url": raw });
+    $("sync-status").textContent = `Connected (v${data.protocolVersion})`;
+    showBanner("Connected to Kagivault server.", "success");
+  } catch {
+    $("sync-status").textContent = "Unreachable";
+    showBanner("Could not reach Kagivault server.");
+  }
 });

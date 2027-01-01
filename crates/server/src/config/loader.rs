@@ -457,8 +457,24 @@ fn load_master_key(env: &Env<'_>) -> Result<SecretBytes<32>, ConfigError> {
             ));
         }
         (Some(value), None) => value,
-        (None, Some(path)) => fs::read_to_string(path)
-            .map_err(|_| ConfigError::new("KAGIVAULT_SERVER_MASTER_KEY_FILE", "cannot be read"))?,
+        (None, Some(path)) => {
+            let metadata = fs::metadata(&path).map_err(|_| {
+                ConfigError::new("KAGIVAULT_SERVER_MASTER_KEY_FILE", "cannot be read")
+            })?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                if metadata.permissions().mode() & 0o077 != 0 {
+                    return Err(ConfigError::new(
+                        "KAGIVAULT_SERVER_MASTER_KEY_FILE",
+                        "must not be readable by group or others",
+                    ));
+                }
+            }
+            fs::read_to_string(path).map_err(|_| {
+                ConfigError::new("KAGIVAULT_SERVER_MASTER_KEY_FILE", "cannot be read")
+            })?
+        }
         (None, None) => {
             return Err(ConfigError::new(
                 "KAGIVAULT_SERVER_MASTER_KEY",

@@ -18,6 +18,7 @@ use uuid::Uuid;
 pub mod certificate;
 pub mod identity;
 pub mod org;
+pub(crate) mod paging;
 pub mod secrets;
 pub mod vault;
 

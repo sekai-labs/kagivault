@@ -4,7 +4,7 @@ This guide covers everyday usage of the Kagivault Web Vault, Organizations, Brow
 
 ## Web Vault (`/app/vault`)
 
-Kagivault performs all encryption and decryption in your browser via WebAssembly (`kagivault-web-wasm`). Your master password, Secret Key, and plaintext items never leave your browser.
+Kagivault performs encryption and decryption in your browser via WebAssembly (`kagivault-web-wasm`). Your master password, Secret Key, and plaintext items stay in your browser.
 
 - **Log in & Unlock:** Sign in with your email, master password, and **Secret Key** (plus a 2FA code if enabled). Reloading the page locks the local WASM key while keeping your session cookie; re-enter your credentials to unlock.
 - **Items:** Create, search, reveal, copy, edit, and delete vault items (login credentials, URLs, TOTP secrets, and notes). Use the built-in password generator when creating or updating items.

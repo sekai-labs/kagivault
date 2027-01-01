@@ -13,6 +13,7 @@ pub mod certificate;
 pub mod error;
 pub mod identity;
 pub mod organization;
+pub mod pagination;
 pub mod ports;
 pub mod secrets;
 pub mod vault;
@@ -23,6 +24,10 @@ pub mod testing;
 pub use error::ApplicationError;
 pub use identity::{
     activate_session, refresh_session, register_device, revoke_session, verify_email,
+};
+pub use pagination::{
+    DEFAULT_LIMIT, Dialect, KeyValue, ListQuery, MAX_LIMIT, Page, PageSpec, SortDir, SqlValue,
+    ValueKind,
 };
 pub use ports::{
     Clock, Entropy, EntropyError, IdGenerator, IdentityUnitOfWork, IdentityUnitOfWorkFactory,

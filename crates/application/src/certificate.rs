@@ -85,6 +85,56 @@ pub async fn list_certificates(
     Ok(uow.list_certificates(org_id).await?)
 }
 
+/// Lists one page of certificates visible to an organization member.
+pub async fn list_certificates_page(
+    factory: &dyn CertificateUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Certificate>, ApplicationError> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow.list_certificates_page(org_id, query).await?)
+}
+
+/// Lists one page of certificates that are expiring soon or already expired.
+pub async fn certificate_alerts_page(
+    factory: &dyn CertificateUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    clock: &dyn Clock,
+    principal: AccountId,
+    org_id: OrganizationId,
+    threshold: Seconds,
+    query: &crate::pagination::ListQuery,
+) -> Result<
+    crate::pagination::Page<(Certificate, crate::certificate::CertificateExpiry, i64)>,
+    ApplicationError,
+> {
+    require_org_action(org_factory, principal, org_id, OrgAction::ViewOrganization).await?;
+    let now = clock.now();
+    let cutoff = now.checked_add(threshold).ok_or(ApplicationError::Domain(
+        kagivault_domain::DomainError::TimestampOverflow,
+    ))?;
+    let mut uow = factory.begin().await?;
+    let page = uow
+        .list_certificate_alerts_page(org_id, cutoff, query)
+        .await?;
+    let items = page
+        .items
+        .into_iter()
+        .map(|cert| {
+            let remaining = cert.seconds_until_expiry(now);
+            let status = cert.expiry_status(now, threshold.as_secs() as i64);
+            (cert, status, remaining)
+        })
+        .collect();
+    Ok(crate::pagination::Page {
+        items,
+        next_cursor: page.next_cursor,
+    })
+}
+
 /// Deletes a certificate from the inventory.
 #[allow(clippy::too_many_arguments)]
 pub async fn delete_certificate(

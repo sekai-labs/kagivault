@@ -525,6 +525,7 @@ fn verify_email_material(
     cipher: &dyn FactorCipherPort,
     factor: &TwoFactorEnrollment,
     proof: &str,
+    now: kagivault_domain::Timestamp,
 ) -> Result<(), ApplicationError> {
     let encrypted = factor
         .encrypted_material()
@@ -534,13 +535,25 @@ fn verify_email_material(
         .decrypt_factor(factor.key_version(), encrypted)
         .map_err(|_| ApplicationError::Crypto)?;
     let stored = core::str::from_utf8(&plaintext).map_err(|_| ApplicationError::Crypto)?;
-    if stored.len() != 6
-        || !stored.bytes().all(|b| b.is_ascii_digit())
-        || !constant_time_eq_str(stored, proof.trim())
+    let (code, expires) = stored
+        .split_once(':')
+        .ok_or(ApplicationError::Unauthorized)?;
+    let expires = expires
+        .parse::<i64>()
+        .map_err(|_| ApplicationError::Unauthorized)?;
+    if expires < now.as_secs()
+        || code.len() != 6
+        || !code.bytes().all(|b| b.is_ascii_digit())
+        || !constant_time_eq_str(code, proof.trim())
     {
         return Err(ApplicationError::Unauthorized);
     }
     Ok(())
+}
+
+/// Formats an email one-time code with its expiry timestamp.
+fn encode_email_code(code: &str, now: kagivault_domain::Timestamp) -> String {
+    format!("{code}:{}", now.as_secs() + 300)
 }
 
 /// Enrolls an email one-time-code factor and sends the first code.
@@ -568,6 +581,12 @@ pub async fn enroll_email_factor(
             .ok_or(ApplicationError::NotFound)?;
         for mut existing in uow.list_two_factors(principal).await? {
             if existing.method() == TwoFactorMethod::Email && existing.removed_at().is_none() {
+                if existing.is_active() {
+                    // Keep the confirmed factor active until an explicit,
+                    // step-up-protected removal instead of downgrading it
+                    // before the replacement code is verified.
+                    return Err(ApplicationError::Conflict);
+                }
                 existing.remove(
                     now,
                     TwoFactorPolicy {
@@ -578,7 +597,8 @@ pub async fn enroll_email_factor(
                 uow.put_two_factor(&existing).await?;
             }
         }
-        let (record, digest) = encrypt_material(cipher, hasher, key_version, code.as_bytes())?;
+        let encoded = encode_email_code(&code, now);
+        let (record, digest) = encrypt_material(cipher, hasher, key_version, encoded.as_bytes())?;
         let enrollment = TwoFactorEnrollment::enroll_with_material(
             id,
             principal,
@@ -608,6 +628,7 @@ pub async fn send_email_factor_code(
     mailer: &dyn MailerPort,
     principal: AccountId,
 ) -> Result<(), ApplicationError> {
+    let now = clock.now();
     let code = generate_numeric_code(entropy)?;
     let email = {
         let mut uow = factory.begin().await?;
@@ -621,14 +642,14 @@ pub async fn send_email_factor_code(
             .into_iter()
             .find(|f| f.method() == TwoFactorMethod::Email && f.is_active())
             .ok_or(ApplicationError::NotFound)?;
+        let encoded = encode_email_code(&code, now);
         let (record, digest) =
-            encrypt_material(cipher, hasher, factor.key_version(), code.as_bytes())?;
+            encrypt_material(cipher, hasher, factor.key_version(), encoded.as_bytes())?;
         factor.replace_material(record, digest, factor.key_version());
         uow.put_two_factor(&factor).await?;
         uow.commit().await?;
         account.email().as_str().to_owned()
     };
-    let _ = clock;
     let _ = mailer
         .send_security_notice(&email, &format!("two-factor login code: {code}"))
         .await;
@@ -662,7 +683,7 @@ pub async fn verify_enrollment(
                 verify_totp_material(cipher, hasher, &factor, proof, now)?;
             factor.replace_material(record, digest, key_version);
         }
-        TwoFactorMethod::Email => verify_email_material(cipher, &factor, proof)?,
+        TwoFactorMethod::Email => verify_email_material(cipher, &factor, proof, now)?,
         TwoFactorMethod::WebAuthn | TwoFactorMethod::RecoveryCode => unreachable!(),
     }
     factor.confirm(now)?;
@@ -711,7 +732,7 @@ pub async fn verify_second_factor(
         TwoFactorMethod::Totp => verify_totp_material(cipher, hasher, &factor, proof, now)?,
         TwoFactorMethod::RecoveryCode => verify_recovery_material(cipher, hasher, &factor, proof)?,
         TwoFactorMethod::Email => {
-            verify_email_material(cipher, &factor, proof)?;
+            verify_email_material(cipher, &factor, proof, now)?;
             let (record, digest) = encrypt_material(cipher, hasher, factor.key_version(), b"")?;
             (record, digest, factor.key_version())
         }
@@ -856,6 +877,27 @@ pub async fn list_machine_identities(
     .await?;
     let mut uow = factory.begin().await?;
     Ok(uow.list_machine_identities(organization_id).await?)
+}
+
+/// Lists one page of machine identities for an organization.
+pub async fn list_machine_identities_page(
+    factory: &dyn IdentityUnitOfWorkFactory,
+    org_factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    organization_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<MachineIdentity>, ApplicationError> {
+    require_org_action(
+        org_factory,
+        principal,
+        organization_id,
+        OrgAction::ViewOrganization,
+    )
+    .await?;
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_machine_identities_page(organization_id, query)
+        .await?)
 }
 
 /// Maximum machine-identity token lifetime (90 days).

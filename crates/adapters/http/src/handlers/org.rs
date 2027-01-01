@@ -2,20 +2,21 @@
 
 use askama::Template;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use kagivault_application::ApplicationError;
 use kagivault_application::certificate::{
-    add_certificate, certificate_alerts, delete_certificate as remove_certificate,
-    list_certificates,
+    add_certificate, certificate_alerts_page, delete_certificate as remove_certificate,
+    list_certificates_page,
 };
 use kagivault_application::organization::{
     accept_org_invitation, add_group_member, create_group, create_organization, invite_org_member,
-    list_org_audit, list_org_groups, list_org_invitations, list_org_members, list_org_policies,
-    list_organizations, offboard_member, set_org_policy,
+    list_org_audit, list_org_audit_page, list_org_groups_page, list_org_invitations_page,
+    list_org_members, list_org_members_page, list_org_policies_page, list_organizations_page,
+    offboard_member, set_org_policy,
 };
 use kagivault_domain::{
     AccountId, CertificateId, CertificateSource, DisplayName, Email, GroupId, OrganizationId,
@@ -36,11 +37,11 @@ use kagivault_protocol::organization::{
     OrganizationListResponse, OrganizationResponse, OrganizationRoleDto, PolicyKindDto,
     SetOrgPolicyRequest,
 };
-use kagivault_protocol::sync::Cursor;
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{authenticate_request, map_app_err};
+use crate::handlers::list::{ListParams, list_query};
 
 #[derive(Template)]
 #[template(path = "org.html")]
@@ -163,17 +164,20 @@ fn certificate_dto(cert: &kagivault_domain::Certificate) -> CertificateDto {
 pub(crate) async fn get_orgs(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<OrganizationListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let orgs = list_organizations(&**org_factory, auth.session.account_id())
+    let page = list_organizations_page(&**org_factory, auth.session.account_id(), &query)
         .await
         .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(OrganizationListResponse {
-        organizations: orgs
+        organizations: page
+            .items
             .into_iter()
             .map(|o| OrganizationResponse {
                 id: o.id().as_uuid(),
@@ -181,6 +185,7 @@ pub(crate) async fn get_orgs(
                 status: o.status().as_str().to_owned(),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -188,21 +193,25 @@ pub(crate) async fn get_org_members(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<OrgMembersResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let members = list_org_members(
+    let page = list_org_members_page(
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(OrgMembersResponse {
-        members: members
+        members: page
+            .items
             .into_iter()
             .map(|m| MemberDto {
                 account_id: m.account_id().as_uuid(),
@@ -211,6 +220,7 @@ pub(crate) async fn get_org_members(
                 created_at: m.created_at().as_secs(),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -218,21 +228,25 @@ pub(crate) async fn get_org_invitations(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<OrgInvitationsResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let invitations = list_org_invitations(
+    let page = list_org_invitations_page(
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(OrgInvitationsResponse {
-        invitations: invitations
+        invitations: page
+            .items
             .into_iter()
             .map(|i| OrgInvitationDto {
                 id: i.id().as_uuid(),
@@ -243,6 +257,7 @@ pub(crate) async fn get_org_invitations(
                 revoked_at: i.revoked_at().map(|t| t.as_secs()),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -250,21 +265,25 @@ pub(crate) async fn get_org_groups(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<OrgGroupsResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let groups = list_org_groups(
+    let page = list_org_groups_page(
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(OrgGroupsResponse {
-        groups: groups
+        groups: page
+            .items
             .into_iter()
             .map(|g| GroupDto {
                 id: g.id().as_uuid(),
@@ -272,6 +291,7 @@ pub(crate) async fn get_org_groups(
                 created_at: g.created_at().as_secs(),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -279,21 +299,25 @@ pub(crate) async fn get_org_policies(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<OrgPoliciesResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let policies = list_org_policies(
+    let page = list_org_policies_page(
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(OrgPoliciesResponse {
-        policies: policies
+        policies: page
+            .items
             .into_iter()
             .map(|p| OrgPolicyDto {
                 kind: policy_kind_dto(p.kind()),
@@ -301,6 +325,7 @@ pub(crate) async fn get_org_policies(
                 config_json: p.config_json().to_owned(),
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -308,8 +333,10 @@ pub(crate) async fn get_certificates(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<CertificateListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let cert_factory = state
         .cert_factory
         .as_ref()
@@ -318,16 +345,18 @@ pub(crate) async fn get_certificates(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let certs = list_certificates(
+    let page = list_certificates_page(
         &**cert_factory,
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(CertificateListResponse {
-        certificates: certs.iter().map(certificate_dto).collect(),
+        certificates: page.items.iter().map(certificate_dto).collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -407,8 +436,10 @@ pub(crate) async fn get_certificate_alerts(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<CertificateAlertsResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let cert_factory = state
         .cert_factory
         .as_ref()
@@ -417,7 +448,7 @@ pub(crate) async fn get_certificate_alerts(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let alerts = certificate_alerts(
+    let page = certificate_alerts_page(
         &**cert_factory,
         &**org_factory,
         &*state.clock,
@@ -427,11 +458,14 @@ pub(crate) async fn get_certificate_alerts(
             u64::try_from(kagivault_application::certificate::CERTIFICATE_ALERT_THRESHOLD_SECS)
                 .unwrap_or(2_592_000),
         ),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
+    let next_cursor = page.next_cursor;
     Ok(Json(CertificateAlertsResponse {
-        alerts: alerts
+        alerts: page
+            .items
             .into_iter()
             .map(|(cert, status, remaining)| CertificateAlertDto {
                 certificate: certificate_dto(&cert),
@@ -444,6 +478,7 @@ pub(crate) async fn get_certificate_alerts(
                 seconds_until_expiry: remaining,
             })
             .collect(),
+        next_cursor,
     }))
 }
 
@@ -528,8 +563,24 @@ pub(crate) async fn post_accept_org_invitation(
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let email =
+    let requested_email =
         Email::parse(&req.email).map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
+    let account_email = {
+        let mut id_uow = state
+            .uow_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        let account = id_uow
+            .get_account(auth.session.account_id())
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .ok_or_else(|| map_app_err(&state, ApplicationError::NotFound))?;
+        account.email().clone()
+    };
+    if requested_email != account_email {
+        return Err(map_app_err(&state, ApplicationError::Forbidden));
+    }
     let raw_tok = STANDARD
         .decode(req.invitation_token.as_str())
         .map_err(|_| map_app_err(&state, ApplicationError::Forbidden))?;
@@ -539,7 +590,7 @@ pub(crate) async fn post_accept_org_invitation(
         &*state.ids,
         &*state.hasher,
         auth.session.account_id(),
-        &email,
+        &account_email,
         &raw_tok,
     )
     .await
@@ -658,22 +709,25 @@ pub(crate) async fn get_org_audit(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<AuditListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let events = list_org_audit(
+    let page = list_org_audit_page(
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
-        50,
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
-    let next_cursor = Cursor::from_u64(u64::try_from(events.len()).unwrap_or(0));
-    let dtos = events
+    let next_cursor = page.next_cursor;
+    let dtos = page
+        .items
         .into_iter()
         .map(|e| AuditEventDto {
             id: e.id().as_uuid(),

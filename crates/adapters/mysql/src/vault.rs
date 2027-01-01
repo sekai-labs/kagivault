@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind,
+};
 use kagivault_application::ports::{VaultUnitOfWork, VaultUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionAccessGrant,
@@ -13,8 +16,55 @@ use sqlx::{MySql, Row as _, Transaction};
 use time::PrimitiveDateTime;
 
 use crate::{
-    MySqlStore, map_error, opt_timestamp_value, timestamp_from, timestamp_value, uuid_from,
+    MySqlStore, map_error, opt_timestamp_value, paging::KeyKind, paging::NO_SEARCH,
+    paging::fetch_in, paging::fetch_page, paging::hydrate_page, timestamp_from, timestamp_value,
+    uuid_from,
 };
+
+const COLLECTION_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "current_key_version",
+        "current_key_version",
+        "current_key_version",
+        ValueKind::Int,
+    ),
+];
+
+const KEY_GRANT_SEARCH: &[SearchCol] = &[SearchCol {
+    expr: "LOWER(HEX(recipient_account_id))",
+    hex_uuid: true,
+}];
+
+const KEY_GRANT_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("key_version", "key_version", "key_version", ValueKind::Int),
+];
+
+const COLLECTION_ACCESS_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "granted_at",
+        "granted_at",
+        "CAST(UNIX_TIMESTAMP(granted_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "account_id",
+        "account_id",
+        "LOWER(HEX(account_id))",
+        ValueKind::Uuid,
+    ),
+];
 
 impl MySqlStore {
     /// Deletes all Vault rows. Used by the repository contract suite.
@@ -212,6 +262,40 @@ impl VaultUnitOfWork for MySqlVaultUow {
             .collect()
     }
 
+    async fn list_collections_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Collection>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: COLLECTION_SORTS,
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM collections WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, encrypted_metadata, current_key_version, travel_safe, \
+             created_at, LOWER(HEX(id)) AS page_key FROM collections WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| collection_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn put_collection(&mut self, col: &Collection) -> Result<(), StoreError> {
         let id = col.id().as_uuid();
         let id = id.as_bytes().as_slice();
@@ -308,6 +392,41 @@ impl VaultUnitOfWork for MySqlVaultUow {
                 )
             })
             .collect()
+    }
+
+    async fn list_grants_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<KeyGrant>, StoreError> {
+        let spec = PageSpec {
+            search: KEY_GRANT_SEARCH,
+            sorts: KEY_GRANT_SORTS,
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let collection = collection_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM key_grants WHERE collection_id = ?",
+            &[SqlValue::Uuid(collection.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, collection_id, recipient_account_id, grantor_account_id, \
+             key_version, payload, signature, created_at, revoked_at, LOWER(HEX(id)) AS page_key \
+             FROM key_grants WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| key_grant_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_grants_for_account(
@@ -855,10 +974,107 @@ impl VaultUnitOfWork for MySqlVaultUow {
         rows.into_iter().map(collection_access_from_row).collect()
     }
 
+    async fn list_collection_access_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<CollectionAccessGrant>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: COLLECTION_ACCESS_SORTS,
+            default_sort: "granted_at",
+            default_desc: false,
+            id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+        };
+        let collection = collection_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM collection_access WHERE collection_id = ?",
+            &[SqlValue::Uuid(collection.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT organization_id, collection_id, account_id, can_write, granted_at, revoked_at, \
+             LOWER(HEX(account_id)) AS page_key FROM collection_access \
+             WHERE collection_id = ? AND account_id IN",
+            &[SqlValue::Uuid(collection.to_string())],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, collection_access_from_row)?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn collection_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Collection, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let meta: Vec<u8> = row
+        .try_get("encrypted_metadata")
+        .map_err(|_| StoreError::Corrupt)?;
+    let key_version: i32 = row
+        .try_get("current_key_version")
+        .map_err(|_| StoreError::Corrupt)?;
+    let travel_safe: i8 = row
+        .try_get("travel_safe")
+        .map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    Collection::restore(
+        CollectionId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        OpaqueRecord::new(meta).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(key_version).map_err(|_| StoreError::Corrupt)?,
+        travel_safe != 0,
+        timestamp_from(created),
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn key_grant_from_row(row: &sqlx::mysql::MySqlRow) -> Result<KeyGrant, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let col: Vec<u8> = row
+        .try_get("collection_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let rec: Vec<u8> = row
+        .try_get("recipient_account_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let gtr: Vec<u8> = row
+        .try_get("grantor_account_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let key_version: i32 = row
+        .try_get("key_version")
+        .map_err(|_| StoreError::Corrupt)?;
+    let payload: Vec<u8> = row.try_get("payload").map_err(|_| StoreError::Corrupt)?;
+    let signature: Vec<u8> = row.try_get("signature").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<PrimitiveDateTime> =
+        row.try_get("revoked_at").map_err(|_| StoreError::Corrupt)?;
+    grant_from_parts(
+        &id,
+        &org,
+        &col,
+        &rec,
+        &gtr,
+        key_version,
+        payload,
+        &signature,
+        created,
+        revoked,
+    )
 }
 
 fn collection_access_from_row(

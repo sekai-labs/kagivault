@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{ListQuery, Page, PageSpec, SearchCol, ValueKind};
 use kagivault_application::ports::{SecretsUnitOfWork, SecretsUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, DisplayName, Environment, EnvironmentAccessGrant, EnvironmentId,
@@ -12,6 +13,7 @@ use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::paging::{TenantBind, in_page_order, page_ids, page_uuid, rows_for_keys};
 use crate::{PgStore, map_error, opt_timestamp_value, timestamp_from, timestamp_value};
 
 impl PgStore {
@@ -239,6 +241,83 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
                 ))
             })
             .collect()
+    }
+
+    async fn list_secrets_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<InfraSecret>, StoreError> {
+        let spec = PageSpec {
+            search: &[SearchCol {
+                expr: "name",
+                hex_uuid: false,
+            }],
+            sorts: &[
+                ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+                (
+                    "updated_at",
+                    "updated_at",
+                    "(EXTRACT(EPOCH FROM updated_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "current_version",
+                    "current_version",
+                    "current_version",
+                    ValueKind::Int,
+                ),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "infra_secrets",
+            "environment_id = $1",
+            &[TenantBind::Uuid(env_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "infra_secrets",
+            "id, environment_id, name, current_version, latest_version, created_at, updated_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let env: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let current: i32 = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let latest: i32 = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let updated: OffsetDateTime = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                InfraSecret::restore(
+                    InfraSecretId::from_uuid(id),
+                    EnvironmentId::from_uuid(env),
+                    DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+                    u32::try_from(current).map_err(|_| StoreError::Corrupt)?,
+                    u32::try_from(latest).map_err(|_| StoreError::Corrupt)?,
+                    timestamp_from(created),
+                    timestamp_from(updated),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_secret(&mut self, secret: &InfraSecret) -> Result<(), StoreError> {
@@ -515,6 +594,99 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
         Ok(out)
     }
 
+    async fn list_identity_grants_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<IdentityGrant>, StoreError> {
+        let spec = PageSpec {
+            search: &[
+                SearchCol {
+                    expr: "REPLACE(machine_identity_id::text, '-', '')",
+                    hex_uuid: true,
+                },
+                SearchCol {
+                    expr: "REPLACE(signer_account_id::text, '-', '')",
+                    hex_uuid: true,
+                },
+            ],
+            sorts: &[
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "expires_at",
+                    "expires_at",
+                    "(EXTRACT(EPOCH FROM expires_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "identity_grants",
+            "environment_id = $1",
+            &[TenantBind::Uuid(env_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "identity_grants",
+            "id, machine_identity_id, environment_id, payload, signature, expires_at, revoked_at, \
+             created_at, signer_account_id",
+            "id",
+            Some(("environment_id = $2", TenantBind::Uuid(env_id.as_uuid()))),
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let machine: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let env: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let payload: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let signature: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let expires: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let revoked: Option<OffsetDateTime> =
+                row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let signer: Option<Uuid> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let signature: [u8; 64] = signature
+                .as_slice()
+                .try_into()
+                .map_err(|_| StoreError::Corrupt)?;
+            let mut grant = IdentityGrant::restore(
+                IdentityGrantId::from_uuid(id),
+                MachineIdentityId::from_uuid(machine),
+                EnvironmentId::from_uuid(env),
+                OpaqueRecord::new(payload).map_err(|_| StoreError::Corrupt)?,
+                signature,
+                AccountId::from_uuid(machine),
+                timestamp_from(expires),
+                revoked.map(timestamp_from),
+                timestamp_from(created),
+            );
+            if let Some(signer) = signer {
+                grant.restore_signer(AccountId::from_uuid(signer));
+            }
+            hydrated.push((id, grant));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_identity_grants_for_machine(
         &mut self,
         machine_identity_id: MachineIdentityId,
@@ -558,6 +730,71 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
         Ok(out)
     }
 
+    async fn list_projects_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Project>, StoreError> {
+        let spec = PageSpec {
+            search: &[SearchCol {
+                expr: "name",
+                hex_uuid: false,
+            }],
+            sorts: &[
+                ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "secret_projects",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "secret_projects",
+            "id, organization_id, name, created_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                Project::create(
+                    ProjectId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+                    timestamp_from(created),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_environments_by_project(
         &mut self,
         project_id: ProjectId,
@@ -575,6 +812,71 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_environments_by_project_page(
+        &mut self,
+        project_id: ProjectId,
+        query: &ListQuery,
+    ) -> Result<Page<Environment>, StoreError> {
+        let spec = PageSpec {
+            search: &[SearchCol {
+                expr: "name",
+                hex_uuid: false,
+            }],
+            sorts: &[
+                ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "secret_environments",
+            "project_id = $1",
+            &[TenantBind::Uuid(project_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "secret_environments",
+            "id, project_id, name, created_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let project: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                Environment::create(
+                    EnvironmentId::from_uuid(id),
+                    ProjectId::from_uuid(project),
+                    DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+                    timestamp_from(created),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_secret_versions(
@@ -597,6 +899,73 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_secret_versions_page(
+        &mut self,
+        secret_id: InfraSecretId,
+        query: &ListQuery,
+    ) -> Result<Page<SecretVersion>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("version", "version", "version", ValueKind::Int),
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "version",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "secret_versions",
+            "secret_id = $1",
+            &[TenantBind::Uuid(secret_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "secret_versions",
+            "id, secret_id, version, envelope, wrapped_version_key, created_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let owner: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let version: i32 = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let envelope: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let key: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                SecretVersion::create(
+                    SecretVersionId::from_uuid(id),
+                    InfraSecretId::from_uuid(owner),
+                    u32::try_from(version).map_err(|_| StoreError::Corrupt)?,
+                    OpaqueRecord::new(envelope).map_err(|_| StoreError::Corrupt)?,
+                    OpaqueRecord::new(key).map_err(|_| StoreError::Corrupt)?,
+                    timestamp_from(created),
+                )
+                .map_err(|_| StoreError::Corrupt)?,
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn get_environment_access(
@@ -671,6 +1040,62 @@ impl SecretsUnitOfWork for PostgresSecretsUow {
         .await
         .map_err(map_error)?;
         rows.into_iter().map(env_access_from_row).collect()
+    }
+
+    async fn list_environment_access_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<EnvironmentAccessGrant>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                (
+                    "granted_at",
+                    "granted_at",
+                    "(EXTRACT(EPOCH FROM granted_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "account_id",
+                    "account_id",
+                    "account_id::text",
+                    ValueKind::Uuid,
+                ),
+            ],
+            default_sort: "granted_at",
+            default_desc: false,
+            id: ("account_id", "account_id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "environment_access",
+            "environment_id = $1",
+            &[TenantBind::Uuid(env_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "environment_access",
+            "environment_id, account_id, can_read, can_write, granted_at, revoked_at",
+            "account_id",
+            Some(("environment_id = $2", TenantBind::Uuid(env_id.as_uuid()))),
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let account: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((account, env_access_from_row(row)?));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {

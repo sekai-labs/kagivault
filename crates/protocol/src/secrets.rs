@@ -80,6 +80,7 @@ pub struct ProjectDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectListResponse {
     pub projects: Vec<ProjectDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +96,7 @@ pub struct EnvironmentDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EnvironmentListResponse {
     pub environments: Vec<EnvironmentDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +114,7 @@ pub struct SecretSummaryDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecretListResponse {
     pub secrets: Vec<SecretSummaryDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +131,7 @@ pub struct SecretVersionDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecretVersionListResponse {
     pub versions: Vec<SecretVersionDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +157,7 @@ pub struct EnvironmentAccessDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EnvironmentAccessListResponse {
     pub grants: Vec<EnvironmentAccessDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +177,7 @@ pub struct MachineEnvironmentGrantDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MachineEnvironmentGrantListResponse {
     pub grants: Vec<MachineEnvironmentGrantDto>,
+    pub next_cursor: Option<String>,
 }
 
 /// Response for a machine identity reading an environment.

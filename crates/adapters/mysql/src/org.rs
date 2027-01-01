@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind,
+};
 use kagivault_application::ports::{OrganizationUnitOfWork, OrganizationUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, AuditEventId, AuditOutcome, DisplayName, Email, Group, GroupId,
@@ -13,9 +16,99 @@ use sqlx::{MySql, Row as _, Transaction};
 use time::PrimitiveDateTime;
 
 use crate::{
-    MySqlStore, digest_from, map_error, opt_timestamp_value, timestamp_from, timestamp_value,
+    MySqlStore, digest_from, map_error, opt_timestamp_value, paging::KeyKind, paging::NO_SEARCH,
+    paging::fetch_in, paging::fetch_page, paging::hydrate_page, timestamp_from, timestamp_value,
     uuid_from,
 };
+
+const MEMBERSHIP_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("role", "role", "LOWER(role)", ValueKind::Text),
+    ("status", "status", "LOWER(status)", ValueKind::Text),
+];
+
+const ORGANIZATION_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("name", "o.name", "LOWER(o.name)", ValueKind::Text),
+    ("status", "o.status", "LOWER(o.status)", ValueKind::Text),
+    (
+        "created_at",
+        "o.created_at",
+        "CAST(UNIX_TIMESTAMP(o.created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const INVITATION_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("email", "email", "LOWER(email)", ValueKind::Text),
+    ("role", "role", "LOWER(role)", ValueKind::Text),
+    (
+        "expires_at",
+        "expires_at",
+        "CAST(UNIX_TIMESTAMP(expires_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const GROUP_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const POLICY_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("kind", "kind", "LOWER(kind)", ValueKind::Text),
+    (
+        "updated_at",
+        "updated_at",
+        "CAST(UNIX_TIMESTAMP(updated_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const AUDIT_SEARCH: &[SearchCol] = &[
+    SearchCol {
+        expr: "action",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "outcome",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "subject_id",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "LOWER(HEX(actor_account_id))",
+        hex_uuid: true,
+    },
+];
+
+const AUDIT_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "occurred_at",
+        "occurred_at",
+        "CAST(UNIX_TIMESTAMP(occurred_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("action", "action", "LOWER(action)", ValueKind::Text),
+    ("outcome", "outcome", "LOWER(outcome)", ValueKind::Text),
+];
 
 impl MySqlStore {
     /// Deletes all Organization, Audit, and Outbox rows. Used by contract tests.
@@ -186,6 +279,41 @@ impl OrganizationUnitOfWork for MySqlOrgUow {
                 ))
             })
             .collect()
+    }
+
+    async fn list_memberships_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Membership>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: MEMBERSHIP_SORTS,
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM memberships WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, account_id, role, status, created_at, revoked_at, \
+             LOWER(HEX(account_id)) AS page_key FROM memberships \
+             WHERE organization_id = ? AND account_id IN",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| membership_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_membership(&mut self, m: &Membership) -> Result<(), StoreError> {
@@ -851,10 +979,329 @@ impl OrganizationUnitOfWork for MySqlOrgUow {
         Ok(out)
     }
 
+    async fn list_organizations_for_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Organization>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: ORGANIZATION_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("o.id", "LOWER(HEX(o.id))", ValueKind::Uuid),
+        };
+        let account = account_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM memberships m JOIN organizations o ON o.id = m.organization_id \
+             WHERE m.account_id = ? AND m.status = 'active'",
+            &[SqlValue::Uuid(account.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, name, status, created_at, updated_at, LOWER(HEX(id)) AS page_key \
+             FROM organizations WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| organization_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_org_invitations_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgInvitation>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: INVITATION_SORTS,
+            default_sort: "email",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM org_invitations WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, email, role, token_digest, created_at, expires_at, \
+             accepted_at, accepted_by, revoked_at, LOWER(HEX(id)) AS page_key \
+             FROM org_invitations WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| invitation_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_groups_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Group>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: GROUP_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM `groups` WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, name, created_at, LOWER(HEX(id)) AS page_key \
+             FROM `groups` WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| group_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_policies_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgPolicy>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: POLICY_SORTS,
+            default_sort: "kind",
+            default_desc: false,
+            id: ("kind", "LOWER(kind)", ValueKind::Text),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM org_policies WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Text,
+            "SELECT id, organization_id, kind, enabled, config_json, updated_at, \
+             LOWER(kind) AS page_key FROM org_policies \
+             WHERE organization_id = ? AND LOWER(kind) IN",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| policy_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_audit_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<AuditEvent>, StoreError> {
+        let spec = PageSpec {
+            search: AUDIT_SEARCH,
+            sorts: AUDIT_SORTS,
+            default_sort: "occurred_at",
+            default_desc: true,
+            id: ("seq", "seq", ValueKind::Int),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM audit_events WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Int,
+            "SELECT id, organization_id, actor_account_id, subject_id, action, outcome, metadata, \
+             occurred_at, CAST(seq AS CHAR) AS page_key FROM audit_events WHERE seq IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, audit_from_row)?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn audit_from_row(row: sqlx::mysql::MySqlRow) -> Result<AuditEvent, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Option<Vec<u8>> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let actor: Option<Vec<u8>> = row
+        .try_get("actor_account_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let subject: Option<String> = row.try_get("subject_id").map_err(|_| StoreError::Corrupt)?;
+    let action: String = row.try_get("action").map_err(|_| StoreError::Corrupt)?;
+    let outcome: String = row.try_get("outcome").map_err(|_| StoreError::Corrupt)?;
+    let metadata: String = row.try_get("metadata").map_err(|_| StoreError::Corrupt)?;
+    let occurred: PrimitiveDateTime = row
+        .try_get("occurred_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    Ok(AuditEvent::record(
+        AuditEventId::from_uuid(uuid_from(&id)?),
+        org.as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(OrganizationId::from_uuid),
+        actor
+            .as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(AccountId::from_uuid),
+        subject,
+        action,
+        outcome_from(&outcome)?,
+        metadata,
+        timestamp_from(occurred),
+    ))
+}
+
+fn organization_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Organization, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let status: String = row.try_get("status").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let updated: PrimitiveDateTime = row.try_get("updated_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(Organization::restore(
+        OrganizationId::from_uuid(uuid_from(&id)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        org_status_from(&status)?,
+        timestamp_from(created),
+        timestamp_from(updated),
+    ))
+}
+
+fn membership_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Membership, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let account: Vec<u8> = row.try_get("account_id").map_err(|_| StoreError::Corrupt)?;
+    let role: String = row.try_get("role").map_err(|_| StoreError::Corrupt)?;
+    let status: String = row.try_get("status").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<PrimitiveDateTime> =
+        row.try_get("revoked_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(Membership::restore(
+        MembershipId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        AccountId::from_uuid(uuid_from(&account)?),
+        role_from(&role)?,
+        membership_status_from(&status)?,
+        timestamp_from(created),
+        revoked.map(timestamp_from),
+    ))
+}
+
+fn invitation_from_row(row: &sqlx::mysql::MySqlRow) -> Result<OrgInvitation, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let email: String = row.try_get("email").map_err(|_| StoreError::Corrupt)?;
+    let role: String = row.try_get("role").map_err(|_| StoreError::Corrupt)?;
+    let token: Vec<u8> = row
+        .try_get("token_digest")
+        .map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let expires: PrimitiveDateTime = row.try_get("expires_at").map_err(|_| StoreError::Corrupt)?;
+    let accepted: Option<PrimitiveDateTime> = row
+        .try_get("accepted_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let accepted_by: Option<Vec<u8>> = row
+        .try_get("accepted_by")
+        .map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<PrimitiveDateTime> =
+        row.try_get("revoked_at").map_err(|_| StoreError::Corrupt)?;
+    OrgInvitation::restore(
+        OrgInvitationId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        Email::parse(&email).map_err(|_| StoreError::Corrupt)?,
+        role_from(&role)?,
+        digest_from(&token)?,
+        timestamp_from(created),
+        timestamp_from(expires),
+        accepted.map(timestamp_from),
+        accepted_by
+            .as_deref()
+            .map(uuid_from)
+            .transpose()?
+            .map(AccountId::from_uuid),
+        revoked.map(timestamp_from),
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn group_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Group, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(Group::create(
+        GroupId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_from(created),
+    ))
+}
+
+fn policy_from_row(row: &sqlx::mysql::MySqlRow) -> Result<OrgPolicy, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let kind: String = row.try_get("kind").map_err(|_| StoreError::Corrupt)?;
+    let enabled: i8 = row.try_get("enabled").map_err(|_| StoreError::Corrupt)?;
+    let config: String = row
+        .try_get("config_json")
+        .map_err(|_| StoreError::Corrupt)?;
+    let updated: PrimitiveDateTime = row.try_get("updated_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(OrgPolicy::new(
+        PolicyId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        policy_kind_from(&kind)?,
+        enabled != 0,
+        config,
+        timestamp_from(updated),
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]

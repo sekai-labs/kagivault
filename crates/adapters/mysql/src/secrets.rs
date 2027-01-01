@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind,
+};
 use kagivault_application::ports::{SecretsUnitOfWork, SecretsUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, DisplayName, Environment, EnvironmentAccessGrant, EnvironmentId,
@@ -12,8 +15,92 @@ use sqlx::{MySql, Row as _, Transaction};
 use time::PrimitiveDateTime;
 
 use crate::{
-    MySqlStore, map_error, opt_timestamp_value, timestamp_from, timestamp_value, uuid_from,
+    MySqlStore, map_error, opt_timestamp_value, paging::KeyKind, paging::NO_SEARCH,
+    paging::fetch_in, paging::fetch_page, paging::hydrate_page, timestamp_from, timestamp_value,
+    uuid_from,
 };
+
+const NAME_SEARCH: &[SearchCol] = &[SearchCol {
+    expr: "name",
+    hex_uuid: false,
+}];
+
+const NAME_CREATED_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const SECRET_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+    (
+        "updated_at",
+        "updated_at",
+        "CAST(UNIX_TIMESTAMP(updated_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "current_version",
+        "current_version",
+        "current_version",
+        ValueKind::Int,
+    ),
+];
+
+const SECRET_VERSION_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("version", "version", "version", ValueKind::Int),
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const ENVIRONMENT_ACCESS_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "granted_at",
+        "granted_at",
+        "CAST(UNIX_TIMESTAMP(granted_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "account_id",
+        "account_id",
+        "LOWER(HEX(account_id))",
+        ValueKind::Uuid,
+    ),
+];
+
+const IDENTITY_GRANT_SEARCH: &[SearchCol] = &[
+    SearchCol {
+        expr: "LOWER(HEX(machine_identity_id))",
+        hex_uuid: true,
+    },
+    SearchCol {
+        expr: "LOWER(HEX(signer_account_id))",
+        hex_uuid: true,
+    },
+];
+
+const IDENTITY_GRANT_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "expires_at",
+        "expires_at",
+        "CAST(UNIX_TIMESTAMP(expires_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
 
 impl MySqlStore {
     /// Deletes all Infrastructure Secrets rows. Used by contract tests.
@@ -249,6 +336,40 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
                 ))
             })
             .collect()
+    }
+
+    async fn list_secrets_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<InfraSecret>, StoreError> {
+        let spec = PageSpec {
+            search: NAME_SEARCH,
+            sorts: SECRET_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let environment = env_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM infra_secrets WHERE environment_id = ?",
+            &[SqlValue::Uuid(environment.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, environment_id, name, current_version, latest_version, created_at, updated_at, \
+             LOWER(HEX(id)) AS page_key FROM infra_secrets WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| secret_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_secret(&mut self, secret: &InfraSecret) -> Result<(), StoreError> {
@@ -567,6 +688,41 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
         Ok(out)
     }
 
+    async fn list_identity_grants_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<IdentityGrant>, StoreError> {
+        let spec = PageSpec {
+            search: IDENTITY_GRANT_SEARCH,
+            sorts: IDENTITY_GRANT_SORTS,
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let environment = env_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM identity_grants WHERE environment_id = ?",
+            &[SqlValue::Uuid(environment.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, machine_identity_id, environment_id, payload, signature, expires_at, \
+             revoked_at, created_at, signer_account_id, LOWER(HEX(id)) AS page_key \
+             FROM identity_grants WHERE environment_id = ? AND id IN",
+            &[SqlValue::Uuid(environment.to_string())],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| grant_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_projects_by_org(
         &mut self,
         org_id: OrganizationId,
@@ -588,6 +744,40 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_projects_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Project>, StoreError> {
+        let spec = PageSpec {
+            search: NAME_SEARCH,
+            sorts: NAME_CREATED_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM secret_projects WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, name, created_at, LOWER(HEX(id)) AS page_key \
+             FROM secret_projects WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| project_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_environments_by_project(
@@ -613,6 +803,40 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
         Ok(out)
     }
 
+    async fn list_environments_by_project_page(
+        &mut self,
+        project_id: ProjectId,
+        query: &ListQuery,
+    ) -> Result<Page<Environment>, StoreError> {
+        let spec = PageSpec {
+            search: NAME_SEARCH,
+            sorts: NAME_CREATED_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let project = project_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM secret_environments WHERE project_id = ?",
+            &[SqlValue::Uuid(project.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, project_id, name, created_at, LOWER(HEX(id)) AS page_key \
+             FROM secret_environments WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| environment_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_secret_versions(
         &mut self,
         secret_id: InfraSecretId,
@@ -634,6 +858,40 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_secret_versions_page(
+        &mut self,
+        secret_id: InfraSecretId,
+        query: &ListQuery,
+    ) -> Result<Page<SecretVersion>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: SECRET_VERSION_SORTS,
+            default_sort: "version",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let secret = secret_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM secret_versions WHERE secret_id = ?",
+            &[SqlValue::Uuid(secret.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, secret_id, version, envelope, wrapped_version_key, created_at, \
+             LOWER(HEX(id)) AS page_key FROM secret_versions WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| version_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn get_environment_access(
@@ -736,10 +994,157 @@ impl SecretsUnitOfWork for MySqlSecretsUow {
         rows.into_iter().map(env_access_from_row).collect()
     }
 
+    async fn list_environment_access_for_environment_page(
+        &mut self,
+        env_id: EnvironmentId,
+        query: &ListQuery,
+    ) -> Result<Page<EnvironmentAccessGrant>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: ENVIRONMENT_ACCESS_SORTS,
+            default_sort: "granted_at",
+            default_desc: false,
+            id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+        };
+        let environment = env_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM environment_access WHERE environment_id = ?",
+            &[SqlValue::Uuid(environment.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT environment_id, account_id, can_read, can_write, granted_at, revoked_at, \
+             LOWER(HEX(account_id)) AS page_key FROM environment_access \
+             WHERE environment_id = ? AND account_id IN",
+            &[SqlValue::Uuid(environment.to_string())],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, env_access_from_row)?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn project_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Project, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(Project::create(
+        ProjectId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_from(created),
+    ))
+}
+
+fn environment_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Environment, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let project: Vec<u8> = row.try_get("project_id").map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(Environment::create(
+        EnvironmentId::from_uuid(uuid_from(&id)?),
+        ProjectId::from_uuid(uuid_from(&project)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        timestamp_from(created),
+    ))
+}
+
+fn secret_from_row(row: &sqlx::mysql::MySqlRow) -> Result<InfraSecret, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let env: Vec<u8> = row
+        .try_get("environment_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let current: i32 = row
+        .try_get("current_version")
+        .map_err(|_| StoreError::Corrupt)?;
+    let latest: i32 = row
+        .try_get("latest_version")
+        .map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let updated: PrimitiveDateTime = row.try_get("updated_at").map_err(|_| StoreError::Corrupt)?;
+    Ok(InfraSecret::restore(
+        InfraSecretId::from_uuid(uuid_from(&id)?),
+        EnvironmentId::from_uuid(uuid_from(&env)?),
+        DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(current).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(latest).map_err(|_| StoreError::Corrupt)?,
+        timestamp_from(created),
+        timestamp_from(updated),
+    ))
+}
+
+fn version_from_row(row: &sqlx::mysql::MySqlRow) -> Result<SecretVersion, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let secret: Vec<u8> = row.try_get("secret_id").map_err(|_| StoreError::Corrupt)?;
+    let version: i32 = row.try_get("version").map_err(|_| StoreError::Corrupt)?;
+    let envelope: Vec<u8> = row.try_get("envelope").map_err(|_| StoreError::Corrupt)?;
+    let key: Vec<u8> = row
+        .try_get("wrapped_version_key")
+        .map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    SecretVersion::create(
+        SecretVersionId::from_uuid(uuid_from(&id)?),
+        InfraSecretId::from_uuid(uuid_from(&secret)?),
+        u32::try_from(version).map_err(|_| StoreError::Corrupt)?,
+        OpaqueRecord::new(envelope).map_err(|_| StoreError::Corrupt)?,
+        OpaqueRecord::new(key).map_err(|_| StoreError::Corrupt)?,
+        timestamp_from(created),
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn grant_from_row(row: &sqlx::mysql::MySqlRow) -> Result<IdentityGrant, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let machine: Vec<u8> = row
+        .try_get("machine_identity_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let env: Vec<u8> = row
+        .try_get("environment_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let payload: Vec<u8> = row.try_get("payload").map_err(|_| StoreError::Corrupt)?;
+    let signature: Vec<u8> = row.try_get("signature").map_err(|_| StoreError::Corrupt)?;
+    let expires: PrimitiveDateTime = row.try_get("expires_at").map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<PrimitiveDateTime> =
+        row.try_get("revoked_at").map_err(|_| StoreError::Corrupt)?;
+    let created: PrimitiveDateTime = row.try_get("created_at").map_err(|_| StoreError::Corrupt)?;
+    let signer: Option<Vec<u8>> = row
+        .try_get("signer_account_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let machine = MachineIdentityId::from_uuid(uuid_from(&machine)?);
+    let signature: [u8; 64] = signature
+        .as_slice()
+        .try_into()
+        .map_err(|_| StoreError::Corrupt)?;
+    let mut grant = IdentityGrant::restore(
+        IdentityGrantId::from_uuid(uuid_from(&id)?),
+        machine,
+        EnvironmentId::from_uuid(uuid_from(&env)?),
+        OpaqueRecord::new(payload).map_err(|_| StoreError::Corrupt)?,
+        signature,
+        AccountId::from_uuid(machine.as_uuid()),
+        timestamp_from(expires),
+        revoked.map(timestamp_from),
+        timestamp_from(created),
+    );
+    if let Some(bytes) = signer {
+        grant.restore_signer(AccountId::from_uuid(uuid_from(&bytes)?));
+    }
+    Ok(grant)
 }
 
 fn env_access_from_row(row: sqlx::mysql::MySqlRow) -> Result<EnvironmentAccessGrant, StoreError> {

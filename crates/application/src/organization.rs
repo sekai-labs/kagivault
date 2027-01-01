@@ -58,6 +58,18 @@ pub async fn list_organizations(
     Ok(uow.list_organizations_for_account(principal).await?)
 }
 
+/// Lists one page of organizations where `principal` has an active membership.
+pub async fn list_organizations_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Organization>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    Ok(uow
+        .list_organizations_for_account_page(principal, query)
+        .await?)
+}
+
 /// Creates an organization with `principal` as its initial `Owner`.
 pub async fn create_organization(
     factory: &dyn OrganizationUnitOfWorkFactory,
@@ -314,12 +326,17 @@ pub async fn offboard_member(
 ) -> Result<(), ApplicationError> {
     let now = clock.now();
     let mut org_uow = org_factory.begin().await?;
-    authorize_org(&mut *org_uow, principal, org_id, OrgAction::ManageMembers).await?;
+    let actor = authorize_org(&mut *org_uow, principal, org_id, OrgAction::ManageMembers).await?;
 
-    let mut target = org_uow
+    let target = org_uow
         .get_membership(org_id, target_account_id)
         .await?
         .ok_or(ApplicationError::NotFound)?;
+
+    // Only an Owner may remove another Owner or an Admin.
+    if target.role().is_admin() && actor.role() != OrganizationRole::Owner {
+        return Err(ApplicationError::Forbidden);
+    }
 
     // Never remove the last active Owner.
     if target.role() == OrganizationRole::Owner {
@@ -340,7 +357,28 @@ pub async fn offboard_member(
         .remaining_grant_holders(org_id, target_account_id)
         .await?;
     check_rekey_eligibility(remaining)?;
+    drop(org_uow);
 
+    // Revoke permissions/grants and active sessions before committing the
+    // membership change so failures never leave an offboarded member active.
+    rekey_hook
+        .revoke_member_access(org_id, target_account_id, now)
+        .await?;
+    let mut id_uow = identity_factory.begin().await?;
+    for mut sess in id_uow.list_sessions_by_account(target_account_id).await? {
+        if sess.state() != SessionState::Revoked {
+            sess.revoke();
+            id_uow.put_session(&sess).await?;
+        }
+    }
+    id_uow.commit().await?;
+
+    let mut org_uow = org_factory.begin().await?;
+    authorize_org(&mut *org_uow, principal, org_id, OrgAction::ManageMembers).await?;
+    let mut target = org_uow
+        .get_membership(org_id, target_account_id)
+        .await?
+        .ok_or(ApplicationError::NotFound)?;
     target.revoke(now);
     org_uow.put_membership(&target).await?;
     org_uow
@@ -378,21 +416,6 @@ pub async fn offboard_member(
     )?;
     org_uow.enqueue_outbox(&job).await?;
     org_uow.commit().await?;
-
-    // Revoke collection/environment permissions and key grants for the member.
-    rekey_hook
-        .revoke_member_access(org_id, target_account_id, now)
-        .await?;
-
-    // Revoke active Identity sessions for the offboarded member (never touches personal vault).
-    let mut id_uow = identity_factory.begin().await?;
-    for mut sess in id_uow.list_sessions_by_account(target_account_id).await? {
-        if sess.state() != SessionState::Revoked {
-            sess.revoke();
-            id_uow.put_session(&sess).await?;
-        }
-    }
-    id_uow.commit().await?;
     Ok(())
 }
 
@@ -405,6 +428,66 @@ pub async fn list_org_members(
     let mut uow = factory.begin().await?;
     authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
     Ok(uow.list_memberships(org_id).await?)
+}
+
+/// Lists one page of organization members.
+pub async fn list_org_members_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Membership>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_memberships_page(org_id, query).await?)
+}
+
+/// Lists one page of organization invitations.
+pub async fn list_org_invitations_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<OrgInvitation>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ManageMembers).await?;
+    Ok(uow.list_org_invitations_page(org_id, query).await?)
+}
+
+/// Lists one page of organization groups.
+pub async fn list_org_groups_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<Group>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_groups_page(org_id, query).await?)
+}
+
+/// Lists one page of organization policies.
+pub async fn list_org_policies_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<OrgPolicy>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewOrganization).await?;
+    Ok(uow.list_policies_page(org_id, query).await?)
+}
+
+/// Lists one page of audit events for an authorized principal.
+pub async fn list_org_audit_page(
+    factory: &dyn OrganizationUnitOfWorkFactory,
+    principal: AccountId,
+    org_id: OrganizationId,
+    query: &crate::pagination::ListQuery,
+) -> Result<crate::pagination::Page<AuditEvent>, ApplicationError> {
+    let mut uow = factory.begin().await?;
+    authorize_org(&mut *uow, principal, org_id, OrgAction::ViewAudit).await?;
+    Ok(uow.list_audit_page(org_id, query).await?)
 }
 
 /// Lists organization invitations for an authorized principal.

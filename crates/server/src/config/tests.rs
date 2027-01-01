@@ -225,6 +225,11 @@ fn master_key_file_and_inline_are_mutually_exclusive() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("key.hex");
     fs::write(&file, "a".repeat(64)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let mut map = base();
     map.insert(
         "KAGIVAULT_SERVER_MASTER_KEY_FILE".into(),

@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::bytes::SecretString;
-use crate::sync::Cursor;
 
 /// Wire representation of an organization role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,13 +114,14 @@ pub struct AuditEventDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AuditListResponse {
     pub events: Vec<AuditEventDto>,
-    pub next_cursor: Cursor,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrganizationListResponse {
     pub organizations: Vec<OrganizationResponse>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +137,7 @@ pub struct MemberDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrgMembersResponse {
     pub members: Vec<MemberDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +152,7 @@ pub struct GroupDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrgGroupsResponse {
     pub groups: Vec<GroupDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +167,7 @@ pub struct OrgPolicyDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrgPoliciesResponse {
     pub policies: Vec<OrgPolicyDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,4 +185,5 @@ pub struct OrgInvitationDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OrgInvitationsResponse {
     pub invitations: Vec<OrgInvitationDto>,
+    pub next_cursor: Option<String>,
 }

@@ -11,8 +11,10 @@ $InstallDir = if ($env:KAGIVAULT_INSTALL_DIR) { $env:KAGIVAULT_INSTALL_DIR } els
 $Archive = "kagivault-cli-x86_64-pc-windows-msvc.zip"
 if ($Version -eq "latest") {
     $DownloadUrl = "$BaseUrl/latest/download/$Archive"
+    $ChecksumUrl = "$BaseUrl/latest/download/sha256sums.txt"
 } else {
     $DownloadUrl = "$BaseUrl/download/$Version/$Archive"
+    $ChecksumUrl = "$BaseUrl/download/$Version/sha256sums.txt"
 }
 
 $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kagivault-install-" + [Guid]::NewGuid().ToString("N"))
@@ -20,8 +22,21 @@ New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
 
 try {
     $ZipPath = Join-Path $TmpDir $Archive
+    $SumsPath = Join-Path $TmpDir "sha256sums.txt"
     Write-Host "Downloading $Archive from $DownloadUrl..."
     Invoke-WebRequest -Uri $DownloadUrl -OutFile $ZipPath
+    Invoke-WebRequest -Uri $ChecksumUrl -OutFile $SumsPath
+    $expected = $null
+    foreach ($line in Get-Content $SumsPath) {
+        $parts = $line -split '\s+', 2
+        if ($parts.Count -eq 2 -and $parts[1].Trim() -eq $Archive) {
+            $expected = $parts[0].ToLowerInvariant()
+            break
+        }
+    }
+    if (-not $expected) { throw "No checksum found for $Archive" }
+    $actual = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { throw "Checksum mismatch for $Archive" }
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     Expand-Archive -Path $ZipPath -DestinationPath $InstallDir -Force

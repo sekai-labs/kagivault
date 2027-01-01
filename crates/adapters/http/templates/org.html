@@ -1,13 +1,13 @@
 {% extends "layout.html" %}
 
-{% block title %}Kagivault — {{ name }}{% endblock %}
+{% block title %}{{ name }} | Kagivault{% endblock %}
 {% block topbar_context %}Organizations{% endblock %}
 
 {% block page_title %}{{ name }}{% endblock %}
-{% block page_subtitle %}Manage invitations, groups, policies, and audit activity for this organization.{% endblock %}
+{% block page_subtitle %}Manage members, collections, secrets, certificates, and policies.{% endblock %}
 
 {% block page_actions %}
-<a href="/app/orgs" class="kv-btn kv-btn-secondary">← Organizations</a>
+<a href="/app/orgs" class="kv-btn kv-btn-secondary">Back to organizations</a>
 <button id="org-sign-out" class="kv-btn kv-btn-secondary" type="button">Sign out</button>
 {% endblock %}
 
@@ -17,32 +17,51 @@
 
   <div class="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
     <span class="kv-badge kv-badge-success capitalize">{{ status }}</span>
-    <span>Audit events: <span class="font-semibold tabular-nums text-ink">{{ audit_count }}</span></span>
-    <span class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-muted shadow-sm">
+    <span>Audit events: <span id="org-audit-count" class="font-semibold tabular-nums text-ink">{{ audit_count }}</span></span>
+    <span class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-muted">
       <span id="org-id-display">{{ org_id }}</span>
-      <button id="org-copy-id" class="kv-link-button" type="button">Copy</button>
+      <button id="org-copy-id" class="kv-link-button" type="button">Copy ID</button>
     </span>
   </div>
 
-  <div class="grid gap-5 lg:grid-cols-2">
+  <nav class="kv-tabs" role="tablist" aria-label="Organization sections">
+    <button type="button" class="kv-tab" role="tab" id="org-tab-members" aria-selected="true" aria-controls="org-panel-members" data-org-tab="members">Members &amp; Groups</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-collections" aria-selected="false" aria-controls="org-panel-collections" data-org-tab="collections">Collections</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-secrets" aria-selected="false" aria-controls="org-panel-secrets" data-org-tab="secrets">Machines &amp; Secrets</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-certificates" aria-selected="false" aria-controls="org-panel-certificates" data-org-tab="certificates">Certificates</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-policies" aria-selected="false" aria-controls="org-panel-policies" data-org-tab="policies">Policies &amp; Audit</button>
+  </nav>
+
+  <!-- TAB 1: MEMBERS & GROUPS -->
+  <div id="org-panel-members" role="tabpanel" aria-labelledby="org-tab-members" data-org-panel="members" class="grid gap-5 lg:grid-cols-2">
+    <section class="kv-card lg:col-span-2">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Members</h2>
+          <p class="kv-card-desc">Active and revoked memberships. Offboard from any row.</p>
+        </div>
+      </div>
+      <div class="kv-card-body"><div id="org-members"></div></div>
+    </section>
+
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
           <h2 class="kv-card-title">Invite member</h2>
-          <p class="kv-card-desc">Create an invitation token for a new member.</p>
+          <p class="kv-card-desc">Create an invitation token for a teammate.</p>
         </div>
       </div>
       <div class="kv-card-body">
         <form novalidate id="org-invite-form" class="space-y-4">
           <div>
             <label for="org-invite-email" class="kv-label">Email address</label>
-            <input id="org-invite-email" type="email" required class="kv-input">
+            <input id="org-invite-email" type="email" required class="kv-input" placeholder="teammate@example.com">
           </div>
           <div>
             <label for="org-invite-role" class="kv-label">Role</label>
             <select id="org-invite-role" class="kv-select">
               <option value="viewer">Viewer</option>
-              <option value="member">Member</option>
+              <option value="member" selected>Member</option>
               <option value="admin">Admin</option>
               <option value="owner">Owner</option>
             </select>
@@ -51,31 +70,258 @@
         </form>
         <div id="org-invite-result" class="kv-code hidden mt-4 whitespace-pre-wrap break-all"></div>
       </div>
+      <div class="kv-card-body border-t border-line">
+        <h3 class="mb-1 text-sm font-semibold text-ink">Invitations</h3>
+        <p class="mb-3 text-xs text-ink-muted">Pending, accepted, and revoked invitations for this organization.</p>
+        <div id="org-invitations"></div>
+      </div>
     </section>
 
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
-          <h2 class="kv-card-title">Create group</h2>
-          <p class="kv-card-desc">Group access for collections and policies.</p>
+          <h2 class="kv-card-title">Groups</h2>
+          <p class="kv-card-desc">Group members for shared access.</p>
         </div>
       </div>
-      <div class="kv-card-body">
-        <form novalidate id="org-group-form" class="space-y-4">
-          <div>
-            <label for="org-group-name" class="kv-label">Group name</label>
-            <input id="org-group-name" type="text" required class="kv-input">
+      <div class="kv-card-body space-y-4">
+        <form novalidate id="org-group-form" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div class="min-w-0 flex-1">
+            <label for="org-group-name" class="kv-label">New group name</label>
+            <input id="org-group-name" type="text" required class="kv-input" placeholder="Engineering">
           </div>
           <button id="org-group-submit" class="kv-btn kv-btn-primary" type="submit">Create group</button>
         </form>
+        <div id="org-groups"></div>
+        <form novalidate id="org-group-member-form" class="grid gap-3 border-t border-line pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+          <div>
+            <label for="org-group-member-group" class="kv-label">Group</label>
+            <select id="org-group-member-group" required class="kv-select"></select>
+          </div>
+          <div>
+            <label for="org-group-member-account" class="kv-label">Member</label>
+            <select id="org-group-member-account" required class="kv-select"></select>
+          </div>
+          <button id="org-group-member-submit" class="kv-btn kv-btn-secondary" type="submit">Add to group</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB 2: COLLECTIONS -->
+  <div id="org-panel-collections" role="tabpanel" aria-labelledby="org-tab-collections" data-org-panel="collections" class="hidden grid gap-5">
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Collections &amp; access</h2>
+          <p class="kv-card-desc">Create shared collections and set member read or write access.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-5">
+        <form novalidate id="org-collection-form" class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
+          <div>
+            <label for="org-collection-name" class="kv-label">Collection name</label>
+            <input id="org-collection-name" type="text" required class="kv-input" placeholder="Production Credentials">
+          </div>
+          <label for="org-collection-travel" class="flex min-h-11 items-center gap-2 text-sm text-ink">
+            <input id="org-collection-travel" type="checkbox" class="kv-checkbox" checked> Travel-safe
+          </label>
+          <button id="org-collection-submit" class="kv-btn kv-btn-primary" type="submit">Create collection</button>
+        </form>
+        <div id="org-collections"></div>
+        <form novalidate id="org-collection-access-form" class="grid gap-3 border-t border-line pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] md:items-end">
+          <div>
+            <label for="org-access-collection" class="kv-label">Collection</label>
+            <select id="org-access-collection" required class="kv-select"></select>
+          </div>
+          <div>
+            <label for="org-access-account" class="kv-label">Member</label>
+            <select id="org-access-account" required class="kv-select"></select>
+          </div>
+          <label class="flex min-h-11 items-center gap-2 text-sm text-ink">
+            <input id="org-access-write" type="checkbox" class="kv-checkbox"> Write
+          </label>
+          <button id="org-access-submit" class="kv-btn kv-btn-secondary" type="submit">Set permission</button>
+        </form>
+
+        <div class="border-t border-line pt-4 space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="min-w-0">
+              <h3 class="text-sm font-semibold text-ink">Access review</h3>
+              <p class="text-xs text-ink-muted">Pick a collection to review member access and key grants.</p>
+            </div>
+            <div class="w-full min-w-0 sm:w-64">
+              <label for="org-collection-view" class="kv-label">Collection to review</label>
+              <select id="org-collection-view" class="kv-select"></select>
+            </div>
+          </div>
+          <div>
+            <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Member access</h4>
+            <div id="org-collection-access"></div>
+          </div>
+          <div>
+            <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Key grants</h4>
+            <div id="org-collection-grants"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB 3: MACHINES & INFRASTRUCTURE SECRETS -->
+  <div id="org-panel-secrets" role="tabpanel" aria-labelledby="org-tab-secrets" data-org-panel="secrets" class="hidden grid gap-5">
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Secrets projects &amp; environments</h2>
+          <p class="kv-card-desc">Infrastructure secrets with versioned publishes and rollback.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-5">
+        <div class="grid gap-4 lg:grid-cols-2">
+          <form novalidate id="org-project-form" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="min-w-0 flex-1">
+              <label for="org-project-name" class="kv-label">New project name</label>
+              <input id="org-project-name" type="text" required class="kv-input" placeholder="payments-service">
+            </div>
+            <button id="org-project-submit" class="kv-btn kv-btn-primary" type="submit">Create project</button>
+          </form>
+          <form novalidate id="org-env-form" class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+            <div>
+              <label for="org-env-project-id" class="kv-label">Project</label>
+              <select id="org-env-project-id" required class="kv-select"></select>
+            </div>
+            <div>
+              <label for="org-env-name" class="kv-label">Environment name</label>
+              <input id="org-env-name" type="text" required class="kv-input" placeholder="production">
+            </div>
+            <button id="org-env-submit" class="kv-btn kv-btn-secondary" type="submit">Create env</button>
+          </form>
+        </div>
+
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">Projects</h3>
+            <div id="org-projects"></div>
+          </div>
+          <div>
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">Environments</h3>
+            <div id="org-environments"></div>
+          </div>
+        </div>
+
+        <div class="border-t border-line pt-4 space-y-4">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold text-ink">Publish &amp; manage secrets</h3>
+              <p class="text-xs text-ink-muted">Pick an environment to view secrets, publish versions, or copy the <code class="font-mono">kagivault-cli</code> command.</p>
+            </div>
+            <div class="w-full min-w-0 sm:w-64">
+              <label for="org-secret-env-select" class="kv-label">Active environment</label>
+              <select id="org-secret-env-select" class="kv-select"></select>
+            </div>
+          </div>
+
+          <form novalidate id="org-secret-publish-form" class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+            <div>
+              <label for="org-secret-key-name" class="kv-label">Secret key</label>
+              <input id="org-secret-key-name" type="text" required class="kv-input font-mono" placeholder="DATABASE_URL">
+            </div>
+            <div>
+              <label for="org-secret-key-value" class="kv-label">Secret value</label>
+              <input id="org-secret-key-value" type="password" required class="kv-input font-mono" placeholder="postgres://">
+            </div>
+            <button id="org-secret-publish-submit" class="kv-btn kv-btn-primary" type="submit">Publish version</button>
+          </form>
+
+          <div id="org-secrets-list"></div>
+
+          <div class="grid gap-4 border-t border-line pt-4 lg:grid-cols-2">
+            <div>
+              <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Member access</h4>
+              <div id="org-env-access"></div>
+            </div>
+            <div>
+              <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Machine grants</h4>
+              <div id="org-env-grants"></div>
+            </div>
+          </div>
+
+          <div id="org-secret-versions" class="hidden rounded-xl border border-line bg-sunken/40 p-4 text-sm">
+            <h3 id="org-secret-versions-title" class="mb-2 font-semibold text-ink">Version history</h3>
+            <div id="org-secret-versions-list"></div>
+          </div>
+          <div id="org-cli-snippet" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+        </div>
       </div>
     </section>
 
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
-          <h2 class="kv-card-title">Policy</h2>
-          <p class="kv-card-desc">Set organization-wide security requirements.</p>
+          <h2 class="kv-card-title">Machine identities &amp; tokens</h2>
+          <p class="kv-card-desc">Machine identities for CI/CD with scoped bearer tokens.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-4">
+        <form novalidate id="org-machine-form" class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+          <div>
+            <label for="org-machine-name" class="kv-label">Machine name</label>
+            <input id="org-machine-name" type="text" required class="kv-input" placeholder="ci-runner">
+          </div>
+          <div>
+            <label for="org-machine-scopes" class="kv-label">Scopes</label>
+            <input id="org-machine-scopes" type="text" class="kv-input font-mono" value="read_secrets">
+          </div>
+          <button id="org-machine-submit" class="kv-btn kv-btn-primary" type="submit">Create machine</button>
+        </form>
+        <div id="org-machine-created" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+        <div id="org-machines"></div>
+        <form novalidate id="org-machine-token-form" class="grid gap-3 border-t border-line pt-4 md:grid-cols-[minmax(0,1fr)_10rem_auto] md:items-end">
+          <div>
+            <label for="org-token-machine-id" class="kv-label">Machine identity</label>
+            <select id="org-token-machine-id" required class="kv-select"></select>
+          </div>
+          <div>
+            <label for="org-token-ttl" class="kv-label">TTL (seconds)</label>
+            <input id="org-token-ttl" type="number" min="60" value="3600" required class="kv-input font-mono">
+          </div>
+          <button id="org-token-submit" class="kv-btn kv-btn-secondary" type="submit">Issue token</button>
+        </form>
+        <div id="org-machine-token-result" class="kv-code hidden whitespace-pre-wrap break-all"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB 4: CERTIFICATES -->
+  <div id="org-panel-certificates" role="tabpanel" aria-labelledby="org-tab-certificates" data-org-panel="certificates" class="hidden grid gap-5">
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Certificates &amp; expiry alerts</h2>
+          <p class="kv-card-desc">Certificates registered for this organization.</p>
+        </div>
+      </div>
+      <div class="kv-card-body space-y-4">
+        <div>
+          <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Expiry alerts</h3>
+          <div id="org-cert-alerts"></div>
+        </div>
+        <div>
+          <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Certificates</h3>
+          <div id="org-certificates"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB 5: POLICIES & AUDIT -->
+  <div id="org-panel-policies" role="tabpanel" aria-labelledby="org-tab-policies" data-org-panel="policies" class="hidden grid gap-5 lg:grid-cols-2">
+    <section class="kv-card">
+      <div class="kv-card-head">
+        <div>
+          <h2 class="kv-card-title">Security policies</h2>
+          <p class="kv-card-desc">Enforce organization-wide authentication and session rules.</p>
         </div>
       </div>
       <div class="kv-card-body">
@@ -99,94 +345,32 @@
           <button id="org-policy-submit" class="kv-btn kv-btn-primary" type="submit">Save policy</button>
         </form>
       </div>
+      <div class="kv-card-body border-t border-line">
+        <h3 class="mb-1 text-sm font-semibold text-ink">Active policies</h3>
+        <p class="mb-3 text-xs text-ink-muted">Policies currently stored for this organization.</p>
+        <div id="org-policies"></div>
+      </div>
     </section>
 
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
           <h2 class="kv-card-title">Offboard member</h2>
-          <p class="kv-card-desc">Revoke organization access and sessions for a member.</p>
+          <p class="kv-card-desc">Revoke access and active sessions for a departing member.</p>
         </div>
       </div>
       <div class="kv-card-body">
         <form novalidate id="org-offboard-form" class="space-y-4">
           <div>
-            <label for="org-offboard-account" class="kv-label">Account ID</label>
-            <input id="org-offboard-account" type="text" spellcheck="false" required class="kv-input font-mono">
+            <label for="org-offboard-account" class="kv-label">Member</label>
+            <select id="org-offboard-account" required class="kv-select"></select>
           </div>
           <div>
-            <label for="org-offboard-email" class="kv-label">Email address</label>
-            <input id="org-offboard-email" type="email" required class="kv-input">
+            <label for="org-offboard-email" class="kv-label">Confirm email address</label>
+            <input id="org-offboard-email" type="email" required class="kv-input" placeholder="member@example.com">
           </div>
           <button id="org-offboard-submit" class="kv-btn kv-btn-danger" type="submit">Offboard member</button>
         </form>
-      </div>
-    </section>
-
-    <section class="kv-card">
-      <div class="kv-card-head">
-        <div>
-          <h2 class="kv-card-title">Members</h2>
-          <p class="kv-card-desc">Active and revoked memberships.</p>
-        </div>
-      </div>
-      <div class="kv-card-body"><ul id="org-members" class="space-y-2 text-sm"></ul></div>
-    </section>
-
-    <section class="kv-card">
-      <div class="kv-card-head">
-        <div>
-          <h2 class="kv-card-title">Groups</h2>
-          <p class="kv-card-desc">Organization groups.</p>
-        </div>
-      </div>
-      <div class="kv-card-body"><ul id="org-groups" class="space-y-2 text-sm"></ul></div>
-    </section>
-
-    <section class="kv-card lg:col-span-2">
-      <div class="kv-card-head">
-        <div>
-          <h2 class="kv-card-title">Collections and permissions</h2>
-          <p class="kv-card-desc">Create a collection and grant per-member read or read/write permission.</p>
-        </div>
-      </div>
-      <div class="kv-card-body space-y-4">
-        <form novalidate id="org-collection-form" class="grid gap-3 sm:grid-cols-2">
-          <div class="sm:col-span-2">
-            <label for="org-collection-name" class="kv-label">Collection name (encrypted metadata is derived locally)</label>
-            <input id="org-collection-name" type="text" required class="kv-input">
-          </div>
-          <div>
-            <label for="org-collection-travel" class="flex items-center gap-2 text-sm"><input id="org-collection-travel" type="checkbox" class="kv-checkbox" checked> Travel-safe</label>
-          </div>
-          <button id="org-collection-submit" class="kv-btn kv-btn-primary sm:justify-self-end" type="submit">Create collection</button>
-        </form>
-        <ul id="org-collections" class="space-y-2 text-sm"></ul>
-        <form novalidate id="org-collection-access-form" class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] sm:items-end">
-          <div>
-            <label for="org-access-collection" class="kv-label">Collection ID</label>
-            <input id="org-access-collection" type="text" class="kv-input font-mono" placeholder="UUID">
-          </div>
-          <div>
-            <label for="org-access-account" class="kv-label">Account ID</label>
-            <input id="org-access-account" type="text" class="kv-input font-mono" placeholder="UUID">
-          </div>
-          <label class="flex min-h-11 items-center gap-2 text-sm"><input id="org-access-write" type="checkbox" class="kv-checkbox"> Write</label>
-          <button id="org-access-submit" class="kv-btn kv-btn-secondary" type="submit">Set permission</button>
-        </form>
-      </div>
-    </section>
-
-    <section class="kv-card lg:col-span-2">
-      <div class="kv-card-head">
-        <div>
-          <h2 class="kv-card-title">Certificates and expiry alerts</h2>
-          <p class="kv-card-desc">Public certificate inventory; private keys never reach the server.</p>
-        </div>
-      </div>
-      <div class="kv-card-body space-y-3">
-        <ul id="org-cert-alerts" class="space-y-2 text-sm"></ul>
-        <ul id="org-certificates" class="space-y-2 text-sm"></ul>
       </div>
     </section>
 
@@ -194,15 +378,16 @@
       <div class="kv-card-head">
         <div>
           <h2 class="kv-card-title">Audit events</h2>
-          <p class="kv-card-desc">Recent organization activity.</p>
+          <p class="kv-card-desc">Append-only organization activity log.</p>
         </div>
       </div>
       <div class="kv-card-body">
-        <ul id="org-audit" class="space-y-3"></ul>
+        <div id="org-audit"></div>
       </div>
     </section>
   </div>
 </div>
+<div id="kv-toast-stack" class="kv-toast-stack" aria-live="polite" aria-atomic="true"></div>
 {% endblock %}
 
 {% block scripts %}<script type="module" src="/app/assets/app.js"></script>{% endblock %}

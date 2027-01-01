@@ -1,10 +1,10 @@
 {% extends "layout.html" %}
 
-{% block title %}Organizations — Kagivault{% endblock %}
+{% block title %}Organizations | Kagivault{% endblock %}
 {% block topbar_context %}Organizations{% endblock %}
 
 {% block page_title %}Shared vaults{% endblock %}
-{% block page_subtitle %}Create an organization or open one you already belong to.{% endblock %}
+{% block page_subtitle %}Create an organization or open one you belong to.{% endblock %}
 
 {% block page_actions %}
 <button id="orgs-sign-out" class="kv-btn kv-btn-secondary" type="button">Sign out</button>
@@ -18,10 +18,10 @@
     <div class="kv-card-head">
       <div>
         <h2 class="kv-card-title">Your organizations</h2>
-        <p class="kv-card-desc">Organizations where you have an active membership.</p>
+        <p class="kv-card-desc">Organizations you belong to.</p>
       </div>
     </div>
-    <div class="kv-card-body"><ul id="orgs-list" class="space-y-2 text-sm"></ul></div>
+    <div class="kv-card-body"><div id="orgs-list"></div></div>
   </section>
 
   <section class="kv-card">
@@ -65,9 +65,27 @@
       <form novalidate id="org-open-form" class="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div class="min-w-0 flex-1">
           <label for="org-open-id" class="kv-label">Organization ID or link</label>
-          <input id="org-open-id" type="text" spellcheck="false" placeholder="UUID or /app/orgs/…" class="kv-input font-mono">
+          <input id="org-open-id" type="text" spellcheck="false" placeholder="UUID or /app/orgs/" class="kv-input font-mono">
         </div>
         <button id="org-open-submit" class="kv-btn kv-btn-secondary" type="submit">Open</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="kv-card">
+    <div class="kv-card-head">
+      <div>
+        <h2 class="kv-card-title">Accept invitation</h2>
+        <p class="kv-card-desc">Join an organization with an invitation token.</p>
+      </div>
+    </div>
+    <div class="kv-card-body">
+      <form novalidate id="org-accept-form" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div class="min-w-0 flex-1">
+          <label for="org-accept-token" class="kv-label">Invitation token</label>
+          <input id="org-accept-token" type="text" spellcheck="false" required class="kv-input font-mono">
+        </div>
+        <button id="org-accept-submit" class="kv-btn kv-btn-primary" type="submit">Accept invitation</button>
       </form>
     </div>
   </section>

@@ -1,7 +1,7 @@
 //! Axum `/api/v1/auth/*`, session, 2FA, recovery, and SSO handlers.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, FromRequestParts, Path, Query, State};
 use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -10,17 +10,17 @@ use base64::engine::general_purpose::STANDARD;
 use kagivault_application::ApplicationError;
 use kagivault_application::identity::{
     create_machine_identity, enroll_email_factor, enroll_recovery_codes, enroll_totp_factor,
-    issue_email_verification_token, issue_machine_token, list_machine_identities, login_finish,
-    login_start, recovery_login_start, refresh_session, register_finish_with_key_bundle,
-    register_start, remove_two_factor, revoke_machine_identity, revoke_machine_token,
-    revoke_session, send_email_factor_code, use_recovery, verify_email_with_token,
-    verify_enrollment, verify_second_factor,
+    issue_email_verification_token, issue_machine_token, list_machine_identities_page,
+    login_finish, login_start, recovery_login_start, refresh_session,
+    register_finish_with_key_bundle, register_start, remove_two_factor, revoke_machine_identity,
+    revoke_machine_token, revoke_session, send_email_factor_code, use_recovery,
+    verify_email_with_token, verify_enrollment, verify_second_factor,
 };
 use kagivault_application::ports::FactorCipherPort;
 use kagivault_domain::AccountStatus;
 use kagivault_domain::{
-    DeviceId, DeviceName, DisplayName, Email, MachineIdentityId, OrganizationId, Seconds,
-    SessionId, SessionState, TokenScope, TwoFactorMethod,
+    DeviceId, DeviceName, DisplayName, Email, MachineIdentityId, OrganizationId, PolicyKind,
+    Seconds, SessionId, SessionState, TokenScope, TwoFactorMethod,
 };
 use kagivault_protocol::ErrorCode;
 use kagivault_protocol::auth::{
@@ -43,9 +43,46 @@ use crate::auth::{
     api_error, authenticate_request, authenticate_request_allow_pending, build_session_response,
     clear_session_cookie, header_email, map_app_err, map_device_kind, map_two_factor_method,
 };
+use crate::handlers::list::{ListParams, list_query};
 use crate::handshake::{self, PendingHandshake, PendingRegistration};
 use crate::json::ApiJson;
+use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
+
+pub(crate) struct ClientAddr(Option<IpAddr>);
+
+impl<S: Send + Sync> FromRequestParts<S> for ClientAddr {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Self(
+            parts
+                .extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|ConnectInfo(addr)| addr.ip()),
+        ))
+    }
+}
+
+fn client_key(addr: &ClientAddr) -> String {
+    match addr.0 {
+        Some(ip) => format!("ip:{ip}"),
+        None => "ip:unknown".to_owned(),
+    }
+}
+
+fn pending_key(addr: &ClientAddr, email: &str, recovery: bool) -> String {
+    let base = format!("{}:{}", client_key(addr), email);
+    if recovery {
+        format!("recovery:{base}")
+    } else {
+        base
+    }
+}
 
 fn factor_key_version(state: &AppState) -> u32 {
     let _ = state;
@@ -61,18 +98,40 @@ fn reverse_two_factor_method(method: TwoFactorMethod) -> TwoFactorMethodDto {
     }
 }
 
-pub(crate) async fn get_version() -> Json<VersionResponse> {
-    Json(VersionResponse {
-        protocol_version: PROTOCOL_VERSION,
-        crypto_suite: CRYPTO_SUITE,
-    })
+pub(crate) async fn get_version() -> Response {
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            axum::http::HeaderValue::from_static("*"),
+        )],
+        Json(VersionResponse {
+            protocol_version: PROTOCOL_VERSION,
+            crypto_suite: CRYPTO_SUITE,
+        }),
+    )
+        .into_response()
 }
 
 pub(crate) async fn post_register_start(
     State(state): State<AppState>,
     headers: HeaderMap,
+    addr: ClientAddr,
     ApiJson(req): ApiJson<RegistrationStartRequest>,
 ) -> Result<Json<RegistrationStartResponse>, Response> {
+    let allowed = state
+        .rate_limiter
+        .check_and_record(
+            &format!("register-start:{}", client_key(&addr)),
+            30,
+            Seconds::from_secs(60),
+            state.clock.now(),
+        )
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    if !allowed {
+        return Err(map_app_err(&state, ApplicationError::RateLimited));
+    }
     let email_str = header_email(&headers).ok_or_else(|| {
         api_error(
             StatusCode::BAD_REQUEST,
@@ -195,9 +254,11 @@ pub(crate) async fn post_verify_email(
     ApiJson(req): ApiJson<EmailVerificationRequest>,
 ) -> Result<StatusCode, Response> {
     let now = state.clock.now();
+    let digest = state.hasher.sha256(req.token.as_str().as_bytes());
+    let key = format!("verify-email:{}", STANDARD.encode(digest.as_bytes()));
     let allowed = state
         .rate_limiter
-        .check_and_record("verify-email", 30, Seconds::from_secs(300), now)
+        .check_and_record(&key, 30, Seconds::from_secs(300), now)
         .await
         .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
     if !allowed {
@@ -290,6 +351,7 @@ pub(crate) async fn post_kdf_salt(
         .await
         .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
     let mut salt = [0u8; 16];
+    let mut found = false;
     if let Some(acct) = uow
         .find_account_by_email(&req.email)
         .await
@@ -300,6 +362,15 @@ pub(crate) async fn post_kdf_salt(
             .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
     {
         salt = cred.kdf_salt();
+        found = true;
+    }
+    if !found {
+        let mut buf = Vec::with_capacity(5 + 32 + req.email.len());
+        buf.extend_from_slice(b"salt:");
+        buf.extend_from_slice(&state.salt_pepper);
+        buf.extend_from_slice(req.email.as_bytes());
+        let digest = state.hasher.sha256(&buf);
+        salt.copy_from_slice(&digest.as_bytes()[..16]);
     }
     Ok(Json(KdfSaltResponse {
         account_salt: Salt::new(salt),
@@ -311,15 +382,17 @@ pub(crate) async fn post_kdf_salt(
 
 pub(crate) async fn post_login_start(
     State(state): State<AppState>,
+    addr: ClientAddr,
     ApiJson(req): ApiJson<LoginStartRequest>,
 ) -> Result<Json<LoginStartResponse>, Response> {
+    let key = client_key(&addr);
     let out = login_start(
         &*state.uow_factory,
         &*state.clock,
         &*state.rate_limiter,
         &*state.opaque,
         &req.email,
-        &format!("login:{}", req.email),
+        &format!("login-start:{key}"),
         req.credential_request.as_bytes(),
     )
     .await
@@ -329,7 +402,7 @@ pub(crate) async fn post_login_start(
     let stored = state.pending_logins.lock().ok().is_some_and(|mut map| {
         handshake::insert_login(
             &mut map,
-            req.email,
+            pending_key(&addr, &req.email, false),
             PendingHandshake::new(out.account_id, out.opaque_state, now),
             now,
         )
@@ -354,14 +427,44 @@ pub(crate) async fn post_login_start(
 pub(crate) async fn post_login_finish(
     State(state): State<AppState>,
     headers: HeaderMap,
+    addr: ClientAddr,
     ApiJson(req): ApiJson<LoginFinishRequest>,
 ) -> Result<Response, Response> {
+    let allowed = state
+        .rate_limiter
+        .check_and_record(
+            &format!("login-finish:{}", client_key(&addr)),
+            30,
+            Seconds::from_secs(60),
+            state.clock.now(),
+        )
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    if !allowed {
+        return Err(map_app_err(&state, ApplicationError::RateLimited));
+    }
     let email = header_email(&headers).unwrap_or("");
-    let pending = take_pending(&state, email, false)?;
+    let pending = take_pending(&state, &pending_key(&addr, email, false))?;
 
     let account_id = pending
         .account_id
         .ok_or_else(|| map_app_err(&state, ApplicationError::Unauthorized))?;
+    if account_requires_two_factor(&state, account_id).await? {
+        let mut uow = state
+            .uow_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+        let has_factor = uow
+            .list_two_factors(account_id)
+            .await
+            .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?
+            .iter()
+            .any(kagivault_domain::TwoFactorEnrollment::is_active);
+        if !has_factor {
+            return Err(map_app_err(&state, ApplicationError::Forbidden));
+        }
+    }
     let device_name = DeviceName::parse(&req.device.name)
         .map_err(|e| map_app_err(&state, ApplicationError::Domain(e)))?;
     let device_kind = map_device_kind(req.device.kind);
@@ -373,6 +476,7 @@ pub(crate) async fn post_login_finish(
         state.clock.now(),
     );
 
+    let policy = effective_session_policy(&state, account_id).await?;
     let issued = login_finish(
         &*state.uow_factory,
         &*state.clock,
@@ -381,7 +485,7 @@ pub(crate) async fn post_login_finish(
         &*state.hasher,
         &*state.opaque,
         device,
-        state.session_policy,
+        policy,
         &pending.opaque_state,
         req.credential_finalization.as_bytes(),
     )
@@ -391,17 +495,12 @@ pub(crate) async fn post_login_finish(
     Ok(build_session_response(&state, &headers, issued))
 }
 
-fn take_pending(state: &AppState, key: &str, recovery: bool) -> Result<PendingHandshake, Response> {
-    let map_key = if recovery {
-        format!("recovery:{key}")
-    } else {
-        key.to_owned()
-    };
+fn take_pending(state: &AppState, key: &str) -> Result<PendingHandshake, Response> {
     state
         .pending_logins
         .lock()
         .ok()
-        .and_then(|mut m| handshake::take_login(&mut m, &map_key, state.clock.now()))
+        .and_then(|mut m| handshake::take_login(&mut m, key, state.clock.now()))
         .ok_or_else(|| map_app_err(state, ApplicationError::Unauthorized))
 }
 
@@ -448,20 +547,23 @@ pub(crate) async fn post_logout(
 pub(crate) async fn get_sessions(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<SessionListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let mut uow = state
         .uow_factory
         .begin()
         .await
         .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
-    let sessions = uow
-        .list_sessions_by_account(auth.session.account_id())
+    let page = uow
+        .list_sessions_by_account_page(auth.session.account_id(), &query)
         .await
         .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
     let current = auth.session.id();
     Ok(Json(SessionListResponse {
-        sessions: sessions
+        sessions: page
+            .items
             .into_iter()
             .map(|s| SessionSummary {
                 session_id: s.id().as_uuid(),
@@ -473,6 +575,7 @@ pub(crate) async fn get_sessions(
                 current: s.id() == current,
             })
             .collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -687,16 +790,108 @@ pub(crate) async fn post_two_factor_remove(
     ApiJson(req): ApiJson<TwoFactorRemoveRequest>,
 ) -> Result<StatusCode, Response> {
     let auth = authenticate_request(&state, &headers, true).await?;
+    let now = state.clock.now();
+    let recent_login = now
+        .as_secs()
+        .saturating_sub(auth.session.issued_at().as_secs())
+        <= 300;
+    if !auth.session.is_stepped_up(now, Seconds::from_secs(300)) && !recent_login {
+        return Err(map_app_err(&state, ApplicationError::Forbidden));
+    }
+    let require_two_factor = account_requires_two_factor(&state, auth.session.account_id()).await?;
     remove_two_factor(
         &*state.uow_factory,
         &*state.clock,
         auth.session.account_id(),
         map_two_factor_method(req.method),
-        false,
+        require_two_factor,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Computes the effective session lifetime from the global policy and any
+/// enabled organization `session_lifetime` policies.
+async fn effective_session_policy(
+    state: &AppState,
+    account_id: kagivault_domain::AccountId,
+) -> Result<kagivault_domain::SessionPolicy, Response> {
+    let mut idle = state.session_policy.idle();
+    let mut absolute = state.session_policy.absolute();
+    if let Some(org_factory) = state.org_factory.as_ref() {
+        let mut uow = org_factory
+            .begin()
+            .await
+            .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?;
+        let orgs = uow
+            .list_organizations_for_account(account_id)
+            .await
+            .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?;
+        for org in orgs {
+            if let Some(policy) = uow
+                .get_policy(org.id(), PolicyKind::SessionLifetime)
+                .await
+                .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?
+            {
+                if !policy.is_enabled() {
+                    continue;
+                }
+                if let Ok(cfg) = serde_json::from_str::<serde_json::Value>(policy.config_json()) {
+                    if let Some(v) = cfg
+                        .get("idleSecs")
+                        .or_else(|| cfg.get("idleSeconds"))
+                        .or_else(|| cfg.get("idle"))
+                        .and_then(serde_json::Value::as_u64)
+                    {
+                        idle = idle.min(Seconds::from_secs(v));
+                    }
+                    if let Some(v) = cfg
+                        .get("absoluteSecs")
+                        .or_else(|| cfg.get("absoluteSeconds"))
+                        .or_else(|| cfg.get("absolute"))
+                        .and_then(serde_json::Value::as_u64)
+                    {
+                        absolute = absolute.min(Seconds::from_secs(v));
+                    }
+                }
+            }
+        }
+    }
+    if idle.is_zero() || absolute.is_zero() || idle > absolute {
+        return Ok(state.session_policy);
+    }
+    kagivault_domain::SessionPolicy::new(idle, absolute)
+        .map_err(|e| map_app_err(state, ApplicationError::Domain(e)))
+}
+
+/// Returns whether any active organization membership enforces `require_two_factor`.
+async fn account_requires_two_factor(
+    state: &AppState,
+    account_id: kagivault_domain::AccountId,
+) -> Result<bool, Response> {
+    let Some(org_factory) = state.org_factory.as_ref() else {
+        return Ok(false);
+    };
+    let mut uow = org_factory
+        .begin()
+        .await
+        .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?;
+    let orgs = uow
+        .list_organizations_for_account(account_id)
+        .await
+        .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?;
+    for org in orgs {
+        if let Some(policy) = uow
+            .get_policy(org.id(), PolicyKind::RequireTwoFactor)
+            .await
+            .map_err(|e| map_app_err(state, ApplicationError::Store(e)))?
+            && policy.is_enabled()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn parse_scope(raw: &str, state: &AppState) -> Result<TokenScope, Response> {
@@ -784,22 +979,26 @@ pub(crate) async fn get_machines(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org_id): Path<Uuid>,
+    Query(params): Query<ListParams>,
 ) -> Result<Json<MachineIdentityListResponse>, Response> {
     let auth = authenticate_request(&state, &headers, false).await?;
+    let query = list_query(&state, params)?;
     let org_factory = state
         .org_factory
         .as_ref()
         .ok_or_else(|| map_app_err(&state, ApplicationError::Forbidden))?;
-    let machines = list_machine_identities(
+    let page = list_machine_identities_page(
         &*state.uow_factory,
         &**org_factory,
         auth.session.account_id(),
         OrganizationId::from_uuid(org_id),
+        &query,
     )
     .await
     .map_err(|e| map_app_err(&state, e))?;
     Ok(Json(MachineIdentityListResponse {
-        machines: machines.iter().map(machine_dto).collect(),
+        machines: page.items.iter().map(machine_dto).collect(),
+        next_cursor: page.next_cursor,
     }))
 }
 
@@ -895,6 +1094,19 @@ pub(crate) async fn post_two_factor_enroll_verify(
     ApiJson(req): ApiJson<TwoFactorVerifyRequest>,
 ) -> Result<StatusCode, Response> {
     let auth = authenticate_request(&state, &headers, true).await?;
+    let allowed = state
+        .rate_limiter
+        .check_and_record(
+            &format!("2fa-enroll:{}", auth.session.account_id().as_uuid()),
+            10,
+            Seconds::from_secs(300),
+            state.clock.now(),
+        )
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    if !allowed {
+        return Err(map_app_err(&state, ApplicationError::RateLimited));
+    }
     let method = map_two_factor_method(req.method);
     verify_enrollment(
         &*state.uow_factory,
@@ -916,6 +1128,19 @@ pub(crate) async fn post_two_factor_verify(
     ApiJson(req): ApiJson<TwoFactorVerifyRequest>,
 ) -> Result<StatusCode, Response> {
     let auth = authenticate_request_allow_pending(&state, &headers, true).await?;
+    let allowed = state
+        .rate_limiter
+        .check_and_record(
+            &format!("2fa-verify:{}", auth.session.account_id().as_uuid()),
+            10,
+            Seconds::from_secs(300),
+            state.clock.now(),
+        )
+        .await
+        .map_err(|e| map_app_err(&state, ApplicationError::Store(e)))?;
+    if !allowed {
+        return Err(map_app_err(&state, ApplicationError::RateLimited));
+    }
     let method = map_two_factor_method(req.method);
     let target_session = SessionId::from_uuid(req.session_id);
 
@@ -953,15 +1178,17 @@ pub(crate) async fn post_two_factor_verify(
 
 pub(crate) async fn post_recovery_start(
     State(state): State<AppState>,
+    addr: ClientAddr,
     ApiJson(req): ApiJson<RecoveryStartRequest>,
 ) -> Result<Json<LoginStartResponse>, Response> {
+    let key = client_key(&addr);
     let out = recovery_login_start(
         &*state.uow_factory,
         &*state.clock,
         &*state.rate_limiter,
         &*state.opaque,
         &req.email,
-        &format!("recovery:{}", req.email),
+        &format!("recovery-start:{key}"),
         req.credential_request.as_bytes(),
     )
     .await
@@ -971,7 +1198,7 @@ pub(crate) async fn post_recovery_start(
     let stored = state.pending_logins.lock().ok().is_some_and(|mut map| {
         handshake::insert_login(
             &mut map,
-            format!("recovery:{}", req.email),
+            pending_key(&addr, &req.email, true),
             PendingHandshake::new(out.account_id, out.opaque_state, now),
             now,
         )
@@ -996,10 +1223,11 @@ pub(crate) async fn post_recovery_start(
 pub(crate) async fn post_recovery_finish(
     State(state): State<AppState>,
     headers: HeaderMap,
+    addr: ClientAddr,
     ApiJson(req): ApiJson<RecoveryFinishRequest>,
 ) -> Result<StatusCode, Response> {
     let email = header_email(&headers).unwrap_or("");
-    let pending = take_pending(&state, email, true)?;
+    let pending = take_pending(&state, &pending_key(&addr, email, true))?;
     let account_id = pending
         .account_id
         .ok_or_else(|| map_app_err(&state, ApplicationError::Unauthorized))?;

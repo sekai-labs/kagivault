@@ -1,6 +1,9 @@
 //! MySQL adapter for `IdentityUnitOfWorkFactory` and `IdentityUnitOfWork`.
 
 use async_trait::async_trait;
+use kagivault_application::pagination::{
+    ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind,
+};
 use kagivault_application::{IdentityUnitOfWork, IdentityUnitOfWorkFactory, StoreError};
 use kagivault_domain::{
     Account, AccountId, AccountPublicKeys, CredentialId, CredentialRecord, Device, DeviceId,
@@ -13,9 +16,36 @@ use time::PrimitiveDateTime;
 
 use super::mappers::*;
 use crate::{
-    MySqlStore, digest_from, map_error, opt_timestamp_value, timestamp_from, timestamp_value,
+    MySqlStore, digest_from, map_error, opt_timestamp_value, paging::KeyKind, paging::NO_SEARCH,
+    paging::fetch_in, paging::fetch_page, paging::hydrate_page, timestamp_from, timestamp_value,
     uuid_from,
 };
+
+const MACHINE_SEARCH: &[SearchCol] = &[SearchCol {
+    expr: "name",
+    hex_uuid: false,
+}];
+
+const SESSION_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "issued_at",
+        "issued_at",
+        "CAST(UNIX_TIMESTAMP(issued_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    (
+        "last_seen_at",
+        "last_seen_at",
+        "CAST(UNIX_TIMESTAMP(last_seen_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("state", "state", "LOWER(state)", ValueKind::Text),
+];
+
+const MACHINE_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+    ("id", "id", "LOWER(HEX(id))", ValueKind::Uuid),
+];
 
 #[async_trait]
 impl IdentityUnitOfWorkFactory for MySqlStore {
@@ -239,6 +269,41 @@ impl IdentityUnitOfWork for MySqlUnitOfWork {
                 )
             })
             .collect()
+    }
+
+    async fn list_sessions_by_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Session>, StoreError> {
+        let spec = PageSpec {
+            search: NO_SEARCH,
+            sorts: SESSION_SORTS,
+            default_sort: "issued_at",
+            default_desc: true,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let account = account_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM sessions WHERE account_id = ?",
+            &[SqlValue::Uuid(account.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, account_id, device_id, state, issued_at, last_seen_at, idle_expires_at, \
+             absolute_expires_at, idle_ttl, token_digest, step_up_at, rotated_from, \
+             LOWER(HEX(id)) AS page_key FROM sessions WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| session_from_row(&row))?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_session(&mut self, session: &Session) -> Result<(), StoreError> {
@@ -1079,6 +1144,41 @@ impl IdentityUnitOfWork for MySqlUnitOfWork {
         Ok(out)
     }
 
+    async fn list_machine_identities_page(
+        &mut self,
+        organization_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<MachineIdentity>, StoreError> {
+        let spec = PageSpec {
+            search: MACHINE_SEARCH,
+            sorts: MACHINE_SORTS,
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let organization = organization_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM machine_identities WHERE organization_id = ?",
+            &[SqlValue::Uuid(organization.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, name, token_digest, token_expires_at, scopes, last_used_at, \
+             revoked_at, agreement_public_key, signing_public_key, LOWER(HEX(id)) AS page_key \
+             FROM machine_identities WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, |row| machine_from_row(&row))?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn get_account_keys(
         &mut self,
         account_id: AccountId,
@@ -1167,4 +1267,88 @@ impl IdentityUnitOfWork for MySqlUnitOfWork {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn session_from_row(row: &sqlx::mysql::MySqlRow) -> Result<Session, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let account: Vec<u8> = row.try_get("account_id").map_err(|_| StoreError::Corrupt)?;
+    let device: Vec<u8> = row.try_get("device_id").map_err(|_| StoreError::Corrupt)?;
+    let state: String = row.try_get("state").map_err(|_| StoreError::Corrupt)?;
+    let issued: PrimitiveDateTime = row.try_get("issued_at").map_err(|_| StoreError::Corrupt)?;
+    let last_seen: PrimitiveDateTime = row
+        .try_get("last_seen_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let idle_expires: PrimitiveDateTime = row
+        .try_get("idle_expires_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let absolute_expires: PrimitiveDateTime = row
+        .try_get("absolute_expires_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let idle_ttl: i64 = row.try_get("idle_ttl").map_err(|_| StoreError::Corrupt)?;
+    let token_digest: Option<Vec<u8>> = row
+        .try_get("token_digest")
+        .map_err(|_| StoreError::Corrupt)?;
+    let step_up: Option<PrimitiveDateTime> =
+        row.try_get("step_up_at").map_err(|_| StoreError::Corrupt)?;
+    let rotated_from: Option<Vec<u8>> = row
+        .try_get("rotated_from")
+        .map_err(|_| StoreError::Corrupt)?;
+    session_from_parts(
+        &id,
+        &account,
+        &device,
+        state,
+        issued,
+        last_seen,
+        idle_expires,
+        absolute_expires,
+        idle_ttl,
+        token_digest,
+        step_up,
+        rotated_from,
+    )
+}
+
+fn machine_from_row(row: &sqlx::mysql::MySqlRow) -> Result<MachineIdentity, StoreError> {
+    let id: Vec<u8> = row.try_get("id").map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row
+        .try_get("organization_id")
+        .map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get("name").map_err(|_| StoreError::Corrupt)?;
+    let token_digest: Option<Vec<u8>> = row
+        .try_get("token_digest")
+        .map_err(|_| StoreError::Corrupt)?;
+    let token_expires: Option<PrimitiveDateTime> = row
+        .try_get("token_expires_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let scopes: String = row.try_get("scopes").map_err(|_| StoreError::Corrupt)?;
+    let last_used: Option<PrimitiveDateTime> = row
+        .try_get("last_used_at")
+        .map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<PrimitiveDateTime> =
+        row.try_get("revoked_at").map_err(|_| StoreError::Corrupt)?;
+    let agreement: Option<Vec<u8>> = row
+        .try_get("agreement_public_key")
+        .map_err(|_| StoreError::Corrupt)?;
+    let signing: Option<Vec<u8>> = row
+        .try_get("signing_public_key")
+        .map_err(|_| StoreError::Corrupt)?;
+    let mut machine = machine_from_parts(
+        &id,
+        &org,
+        name,
+        token_digest.as_deref(),
+        token_expires,
+        &scopes,
+        last_used,
+        revoked,
+    )?;
+    let agreement = agreement
+        .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+        .transpose()?;
+    let signing = signing
+        .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
+        .transpose()?;
+    machine.restore_public_keys(agreement, signing);
+    Ok(machine)
 }

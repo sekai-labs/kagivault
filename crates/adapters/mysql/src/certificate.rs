@@ -2,12 +2,65 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind,
+};
 use kagivault_application::ports::{CertificateUnitOfWork, CertificateUnitOfWorkFactory};
-use kagivault_domain::{AuditEvent, Certificate, CertificateId, CertificateSource, OrganizationId};
+use kagivault_domain::{
+    AuditEvent, Certificate, CertificateId, CertificateSource, OrganizationId, Timestamp,
+};
 use sqlx::{MySql, Row as _, Transaction};
 use time::PrimitiveDateTime;
 
-use crate::{MySqlStore, map_error, timestamp_from, timestamp_value, uuid_from};
+use crate::{
+    MySqlStore, map_error, paging::KeyKind, paging::fetch_in, paging::fetch_page,
+    paging::hydrate_page, timestamp_from, timestamp_value, uuid_from,
+};
+
+const CERTIFICATE_SEARCH: &[SearchCol] = &[
+    SearchCol {
+        expr: "name",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "domains",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "issuer",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "serial",
+        hex_uuid: false,
+    },
+];
+
+const CERTIFICATE_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "not_after",
+        "not_after",
+        "CAST(UNIX_TIMESTAMP(not_after) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+    (
+        "created_at",
+        "created_at",
+        "CAST(UNIX_TIMESTAMP(created_at) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+];
+
+const CERTIFICATE_ALERT_SORTS: &[(&str, &str, &str, ValueKind)] = &[
+    (
+        "not_after",
+        "not_after",
+        "CAST(UNIX_TIMESTAMP(not_after) AS SIGNED)",
+        ValueKind::Timestamp,
+    ),
+    ("name", "name", "LOWER(name)", ValueKind::Text),
+];
 
 #[async_trait]
 impl CertificateUnitOfWorkFactory for MySqlStore {
@@ -127,6 +180,80 @@ impl CertificateUnitOfWork for MySqlCertUow {
         .await
         .map_err(map_error)?;
         rows.into_iter().map(cert_from_row).collect()
+    }
+
+    async fn list_certificates_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let spec = PageSpec {
+            search: CERTIFICATE_SEARCH,
+            sorts: CERTIFICATE_SORTS,
+            default_sort: "not_after",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM certificates WHERE organization_id = ?",
+            &[SqlValue::Uuid(org.to_string())],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, name, domains, serial, fingerprint_sha256, issuer, pem, \
+             source, not_before, not_after, created_at, updated_at, LOWER(HEX(id)) AS page_key \
+             FROM certificates WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, cert_from_row)?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_certificate_alerts_page(
+        &mut self,
+        org_id: OrganizationId,
+        cutoff: Timestamp,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let spec = PageSpec {
+            search: CERTIFICATE_SEARCH,
+            sorts: CERTIFICATE_ALERT_SORTS,
+            default_sort: "not_after",
+            default_desc: false,
+            id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+        };
+        let org = org_id.as_uuid();
+        let (ids, next_cursor) = fetch_page(
+            &mut self.tx,
+            query,
+            &spec,
+            "FROM certificates WHERE organization_id = ? AND not_after <= ?",
+            &[
+                SqlValue::Uuid(org.to_string()),
+                SqlValue::Timestamp(cutoff.as_secs()),
+            ],
+        )
+        .await?;
+        let rows = fetch_in(
+            &mut self.tx,
+            &ids,
+            KeyKind::Uuid,
+            "SELECT id, organization_id, name, domains, serial, fingerprint_sha256, issuer, pem, \
+             source, not_before, not_after, created_at, updated_at, LOWER(HEX(id)) AS page_key \
+             FROM certificates WHERE id IN",
+            &[],
+        )
+        .await?;
+        let items = hydrate_page(&ids, rows, cert_from_row)?;
+        Ok(Page { items, next_cursor })
     }
 
     async fn append_audit(&mut self, event: &AuditEvent) -> Result<(), StoreError> {

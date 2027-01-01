@@ -1,10 +1,10 @@
 {% extends "layout.html" %}
 
-{% block title %}Account — Kagivault{% endblock %}
+{% block title %}Account | Kagivault{% endblock %}
 {% block topbar_context %}Account{% endblock %}
 
 {% block page_title %}Account{% endblock %}
-{% block page_subtitle %}Manage your profile, active sessions, and two-step login methods.{% endblock %}
+{% block page_subtitle %}Profile, sessions, and two-step login.{% endblock %}
 
 {% block page_actions %}
 <button id="acct-sign-out" class="kv-btn kv-btn-secondary" type="button">Sign out</button>
@@ -22,13 +22,13 @@
         </span>
         <div>
           <h2 class="kv-card-title">Profile</h2>
-          <p class="kv-card-desc">Account identity and current status.</p>
+          <p class="kv-card-desc">Signed-in account and status.</p>
         </div>
       </div>
       <span class="kv-badge kv-badge-accent capitalize">{{ status }}</span>
     </div>
     <div class="kv-card-body">
-      <dl class="grid gap-3 sm:grid-cols-3">
+      <dl class="grid gap-3 md:grid-cols-3">
         <div class="rounded-xl border border-line bg-sunken/60 px-4 py-3">
           <dt class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Signed in as</dt>
           <dd class="mt-1 break-all text-sm font-medium text-ink">{{ email }}</dd>
@@ -49,11 +49,11 @@
     <div class="kv-card-head">
       <div>
         <h2 class="kv-card-title">Sessions</h2>
-        <p class="kv-card-desc">Review active sessions and revoke any you no longer use.</p>
+        <p class="kv-card-desc">Active sessions. Revoke any you no longer use.</p>
       </div>
     </div>
     <div class="kv-card-body">
-      <ul id="acct-sessions" class="space-y-3"></ul>
+      <div id="acct-sessions"></div>
     </div>
   </section>
 
@@ -61,16 +61,16 @@
     <div class="kv-card-head">
       <div>
         <h2 class="kv-card-title">Two-step login</h2>
-        <p class="kv-card-desc">Add an authenticator app or recover access with one-time codes.</p>
+        <p class="kv-card-desc">Set up an authenticator app, email codes, or recovery codes.</p>
       </div>
-      <span class="kv-badge kv-badge-neutral">Active methods: <span id="acct-2fa-status" class="ml-1 font-semibold text-ink">Loading…</span></span>
+      <span class="kv-badge kv-badge-neutral">Active methods: <span id="acct-2fa-status" class="ml-1 font-semibold text-ink">Loading</span></span>
     </div>
     <div class="kv-card-body border-b border-line">
       <ul id="acct-2fa-list" class="flex flex-wrap gap-2"></ul>
     </div>
     <div class="kv-card-body space-y-4">
       <div class="rounded-xl border border-line bg-sunken/60 p-4">
-        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <div>
             <label for="acct-enroll-method" class="kv-label">Enrollment method</label>
             <select id="acct-enroll-method" class="kv-select">
@@ -101,12 +101,12 @@
     <div class="kv-card-head">
       <div>
         <h2 class="kv-card-title">Travel Mode</h2>
-        <p class="kv-card-desc">Hide non-travel-safe vaults and collections from sync and purge local copies.</p>
+        <p class="kv-card-desc">Hide vaults and collections not marked travel-safe from sync and clear local copies.</p>
       </div>
       <span id="acct-travel-badge" class="kv-badge kv-badge-neutral">Off</span>
     </div>
     <div class="kv-card-body space-y-3">
-      <p class="text-sm text-ink-muted">Enabling Travel Mode first clears decrypted data from this browser, then asks the server to withhold items marked unsafe for travel. Copies on other devices, clones, or backups are outside its guarantee.</p>
+      <p class="text-sm text-ink-muted">Enabling Travel Mode first clears decrypted data from this browser, then asks the server to withhold items marked unsafe for travel. Copies on other devices, clones, or backups stay where they are.</p>
       <div class="flex flex-wrap gap-2">
         <button id="acct-travel-enable" class="kv-btn kv-btn-primary" type="button">Purge local data and enable Travel Mode</button>
         <button id="acct-travel-disable" class="kv-btn kv-btn-secondary" type="button">Disable Travel Mode</button>

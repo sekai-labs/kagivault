@@ -2,6 +2,9 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    Dialect, ListQuery, Page, PageSpec, SearchCol, ValueKind, finish_rows,
+};
 use kagivault_application::ports::{VaultUnitOfWork, VaultUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, Attachment, AttachmentId, AuditEvent, Collection, CollectionAccessGrant,
@@ -11,7 +14,71 @@ use kagivault_domain::{
 };
 use sqlx::{Row as _, Sqlite, Transaction};
 
+use crate::paging::{
+    fetch_page_rows, fetch_rows_in, order_by_key, page_ids, page_sql, tenant_uuid, uuid_keys,
+};
 use crate::{SqliteStore, map_error, timestamp_parse, timestamp_text, uuid_from};
+
+const COLLECTIONS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "current_key_version",
+            "current_key_version",
+            "current_key_version",
+            ValueKind::Int,
+        ),
+    ],
+    default_sort: "created_at",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const COLLECTION_GRANTS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[SearchCol {
+        expr: "HEX(recipient_account_id)",
+        hex_uuid: true,
+    }],
+    sorts: &[
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+        ("key_version", "key_version", "key_version", ValueKind::Int),
+    ],
+    default_sort: "created_at",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const COLLECTION_ACCESS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        (
+            "granted_at",
+            "granted_at",
+            "unixepoch(granted_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "account_id",
+            "account_id",
+            "LOWER(HEX(account_id))",
+            ValueKind::Uuid,
+        ),
+    ],
+    default_sort: "granted_at",
+    default_desc: false,
+    id: ("account_id", "LOWER(HEX(account_id))", ValueKind::Uuid),
+};
 
 impl SqliteStore {
     /// Deletes all Vault rows. Used by the repository contract suite.
@@ -209,6 +276,41 @@ impl VaultUnitOfWork for SqliteVaultUow {
             .collect()
     }
 
+    async fn list_collections_by_org_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Collection>, StoreError> {
+        let plan = COLLECTIONS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM collections WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, encrypted_metadata, current_key_version, travel_safe, created_at",
+            "collections",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let collection = collection_from_row(row)?;
+            hydrated.push((collection.id().as_uuid(), collection));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn put_collection(&mut self, col: &Collection) -> Result<(), StoreError> {
         let id = col.id().as_uuid();
         let id = id.as_bytes().as_slice();
@@ -305,6 +407,42 @@ impl VaultUnitOfWork for SqliteVaultUow {
                 )
             })
             .collect()
+    }
+
+    async fn list_grants_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<KeyGrant>, StoreError> {
+        let plan = COLLECTION_GRANTS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM key_grants WHERE collection_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(collection_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, collection_id, recipient_account_id, grantor_account_id, \
+             key_version, payload, signature, created_at, revoked_at",
+            "key_grants",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let grant = key_grant_from_row(row)?;
+            hydrated.push((grant.id().as_uuid(), grant));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_grants_for_account(
@@ -854,10 +992,88 @@ impl VaultUnitOfWork for SqliteVaultUow {
         rows.into_iter().map(collection_access_from_row).collect()
     }
 
+    async fn list_collection_access_for_collection_page(
+        &mut self,
+        collection_id: CollectionId,
+        query: &ListQuery,
+    ) -> Result<Page<CollectionAccessGrant>, StoreError> {
+        let plan = COLLECTION_ACCESS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM collection_access WHERE collection_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(collection_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let account_ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "organization_id, collection_id, account_id, can_write, granted_at, revoked_at",
+            "collection_access",
+            "account_id",
+            " AND collection_id = ?",
+            uuid_keys(&account_ids),
+            vec![tenant_uuid(collection_id.as_uuid())],
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let grant = collection_access_from_row(row)?;
+            hydrated.push((grant.account_id.as_uuid(), grant));
+        }
+        let items = order_by_key(&account_ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn collection_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Collection, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let metadata: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let key_version: i64 = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let travel_safe: i64 = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    Collection::restore(
+        CollectionId::from_uuid(uuid_from(&id)?),
+        OrganizationId::from_uuid(uuid_from(&org)?),
+        OpaqueRecord::new(metadata).map_err(|_| StoreError::Corrupt)?,
+        u32::try_from(key_version).map_err(|_| StoreError::Corrupt)?,
+        travel_safe != 0,
+        timestamp_parse(Some(&created))?.ok_or(StoreError::Corrupt)?,
+    )
+    .map_err(|_| StoreError::Corrupt)
+}
+
+fn key_grant_from_row(row: sqlx::sqlite::SqliteRow) -> Result<KeyGrant, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let col: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let recipient: Vec<u8> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let grantor: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let key_version: i64 = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let payload: Vec<u8> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let signature: Vec<u8> = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    let created: String = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+    let revoked: Option<String> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+    grant_from_parts(
+        &id,
+        &org,
+        &col,
+        &recipient,
+        &grantor,
+        key_version,
+        payload,
+        &signature,
+        created,
+        revoked,
+    )
 }
 
 fn collection_access_from_row(

@@ -5,8 +5,6 @@ import os from "node:os";
 import path from "node:path";
 
 const repoRoot = path.resolve(new URL("../..", import.meta.url).pathname);
-const shotsDir = path.join(repoRoot, "docs", "screenshots", "e2e");
-fs.mkdirSync(shotsDir, { recursive: true });
 
 function findChromium() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -56,7 +54,7 @@ async function startSeededServer() {
   return { child, base, work };
 }
 
-async function screenshotPages(browser, base) {
+async function browserFlow(browser, base) {
   const loginEmail = "owner@example.test";
   const loginPassword = "Correct Horse Owner!";
   const secretKey = "42".repeat(32);
@@ -72,7 +70,6 @@ async function screenshotPages(browser, base) {
     const page = await context.newPage();
     await page.goto(`${base}/app/login`, { waitUntil: "networkidle" });
     await page.locator("#kv-email").waitFor({ state: "visible" });
-    await page.screenshot({ path: path.join(shotsDir, `login-desktop-${theme}.png`), fullPage: true });
     await context.close();
   }
 
@@ -87,7 +84,6 @@ async function screenshotPages(browser, base) {
     const page = await context.newPage();
     await page.goto(`${base}/app/login`, { waitUntil: "networkidle" });
     await page.locator("#kv-email").waitFor({ state: "visible" });
-    await page.screenshot({ path: path.join(shotsDir, "login-mobile-light.png"), fullPage: true });
     await context.close();
   }
 
@@ -119,22 +115,77 @@ async function screenshotPages(browser, base) {
   }
   if (cspErrors.length > 0) throw new Error("browser console errors: " + cspErrors.join(" | "));
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(shotsDir, "vault-desktop-light.png"), fullPage: true });
+
+  // Vault CRUD + Live TOTP code verification
+  await page.locator("#item-new").click();
+  await page.locator("#item-title").fill("Production DB");
+  await page.locator("#item-username").fill("dbadmin");
+  await page.locator("#item-password").fill("SuperSecretPass!2027");
+  await page.locator("#item-url").fill("https://db.internal.local");
+  await page.locator("#item-totp").fill("JBSWY3DPEHPK3PXP");
+  await page.locator("#kv-save-item").click();
+  await page.locator("#detail-title").waitFor({ state: "visible", timeout: 15000 });
+  await page.locator("#detail-totp-code").waitFor({ state: "visible", timeout: 10000 });
+  const totpText = await page.locator("#detail-totp-code").innerText();
+  if (!/^\d{3}\s\d{3}$/.test(totpText.trim())) {
+    throw new Error(`Expected 6-digit TOTP code, got: ${totpText}`);
+  }
 
   await page.goto(`${base}/app/account`, { waitUntil: "networkidle" });
   await page.locator("#acct-banner").waitFor({ state: "attached" });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(shotsDir, "account-desktop-light.png"), fullPage: true });
 
   await page.goto(`${base}/app/orgs`, { waitUntil: "networkidle" });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(shotsDir, "orgs-desktop-light.png"), fullPage: true });
   const orgLink = page.locator("#orgs-list a").first();
   if (await orgLink.count()) {
     await orgLink.click();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(shotsDir, "org-detail-desktop-light.png"), fullPage: true });
+
+    // Tab 1: Members & Groups (create group + add member via picker)
+    await page.locator("#org-group-name").fill("Platform Ops");
+    await page.locator("#org-group-submit").click();
+    await page.waitForTimeout(600);
+    await page.locator("#org-group-member-submit").click();
+    await page.waitForTimeout(600);
+
+    // Tab 2: Collections (create collection + set permission via picker)
+    await page.locator("#org-tab-collections").click();
+    await page.locator("#org-panel-collections").waitFor({ state: "visible" });
+    await page.locator("#org-collection-name").fill("Shared Infra");
+    await page.locator("#org-collection-submit").click();
+    await page.waitForTimeout(600);
+    await page.locator("#org-access-submit").click();
+    await page.waitForTimeout(600);
+
+    // Tab 3: Machines & Secrets (project, environment, machine, token, CLI snippet)
+    await page.locator("#org-tab-secrets").click();
+    await page.locator("#org-panel-secrets").waitFor({ state: "visible" });
+    await page.locator("#org-project-name").fill("billing-api");
+    await page.locator("#org-project-submit").click();
+    await page.waitForTimeout(600);
+    await page.locator("#org-env-name").fill("production");
+    await page.locator("#org-env-submit").click();
+    await page.waitForTimeout(600);
+    await page.locator("#org-cli-snippet").waitFor({ state: "visible", timeout: 10000 });
+    await page.locator("#org-machine-name").fill("ci-runner");
+    await page.locator("#org-machine-submit").click();
+    await page.waitForTimeout(600);
+    await page.locator("#org-token-submit").click();
+    await page.locator("#org-machine-token-result").waitFor({ state: "visible", timeout: 10000 });
+
+    // Tab 4: Certificates
+    await page.locator("#org-tab-certificates").click();
+    await page.locator("#org-panel-certificates").waitFor({ state: "visible" });
+    await page.waitForTimeout(400);
+
+    // Tab 5: Policies & Audit
+    await page.locator("#org-tab-policies").click();
+    await page.locator("#org-panel-policies").waitFor({ state: "visible" });
+    await page.locator("#org-policy-kind").selectOption("disable_personal_export");
+    await page.locator("#org-policy-submit").click();
+    await page.waitForTimeout(600);
   }
   await context.close();
 
@@ -152,7 +203,6 @@ async function screenshotPages(browser, base) {
   await dpage.locator("#kv-submit").click();
   await dpage.locator("#workspace-shell").waitFor({ state: "visible", timeout: 30000 });
   await dpage.waitForTimeout(500);
-  await dpage.screenshot({ path: path.join(shotsDir, "vault-desktop-dark.png"), fullPage: true });
   await dark.close();
 
   // Mobile authenticated workspace.
@@ -171,11 +221,10 @@ async function screenshotPages(browser, base) {
   await mpage.locator("#kv-submit").click();
   await mpage.locator("#workspace-shell").waitFor({ state: "visible", timeout: 30000 });
   await mpage.waitForTimeout(500);
-  await mpage.screenshot({ path: path.join(shotsDir, "vault-mobile-dark.png"), fullPage: true });
   await mobile.close();
 }
 
-async function extensionTest(browser) {
+async function extensionTest(base) {
   const extDir = path.join(repoRoot, "dist", "extension", "chromium");
   if (!fs.existsSync(extDir)) {
     execFileSync(path.join(repoRoot, "scripts", "build-extension.sh"), [], { stdio: "inherit" });
@@ -197,6 +246,9 @@ async function extensionTest(browser) {
     const extId = new URL(sw.url()).host;
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${extId}/popup.html`, { waitUntil: "networkidle" });
+    await popup.locator("#server-url").fill(base);
+    await popup.locator("#server-check").click();
+    await popup.waitForFunction(() => document.getElementById("sync-status")?.textContent?.includes("Connected"));
     await popup.locator("#unlock").waitFor({ state: "visible" });
     await popup.locator("#passphrase").fill("extension-passphrase");
     await popup.locator("#unlock").click();
@@ -211,7 +263,6 @@ async function extensionTest(browser) {
     if (!fillDisabled) {
       throw new Error("autofill was enabled on a non-matching extension page");
     }
-    await popup.screenshot({ path: path.join(shotsDir, "extension-chromium-popup.png"), fullPage: true });
     // Manifest/package smoke: build all MV3 targets as well.
     execFileSync(path.join(repoRoot, "scripts", "build-extension.sh"), [], { stdio: "inherit" });
     for (const variant of ["chromium", "firefox", "safari"]) {
@@ -233,15 +284,15 @@ try {
     executablePath: findChromium(),
     args: ["--no-sandbox"],
   });
-  await screenshotPages(browser, base);
+  await browserFlow(browser, base);
 } finally {
   if (browser) await browser.close();
 }
 try {
-  await extensionTest(browser);
+  await extensionTest(base);
 } finally {
   child.stdin.write("\n");
   child.kill("SIGTERM");
   fs.rmSync(work, { recursive: true, force: true });
 }
-console.log("Playwright E2E and screenshots OK");
+console.log("Playwright E2E OK");

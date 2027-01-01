@@ -47,6 +47,8 @@ pub struct CertificateDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CertificateListResponse {
     pub certificates: Vec<CertificateDto>,
+    /// Opaque cursor for the next page.
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,4 +63,6 @@ pub struct CertificateAlertDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CertificateAlertsResponse {
     pub alerts: Vec<CertificateAlertDto>,
+    /// Opaque cursor for the next page.
+    pub next_cursor: Option<String>,
 }

@@ -1,6 +1,9 @@
 //! SQLITE adapter for `IdentityUnitOfWorkFactory` and `IdentityUnitOfWork`.
 
 use async_trait::async_trait;
+use kagivault_application::pagination::{
+    Dialect, ListQuery, Page, PageSpec, ValueKind, finish_rows,
+};
 use kagivault_application::{IdentityUnitOfWork, IdentityUnitOfWorkFactory, StoreError};
 use kagivault_domain::{
     Account, AccountId, AccountPublicKeys, CredentialId, CredentialRecord, Device, DeviceId,
@@ -11,7 +14,43 @@ use kagivault_domain::{
 use sqlx::{Row as _, Sqlite, Transaction};
 
 use super::mappers::*;
+use crate::paging::{
+    fetch_page_rows, fetch_rows_in, order_by_key, page_ids, page_sql, tenant_uuid, uuid_keys,
+};
 use crate::{SqliteStore, digest_from, map_error, timestamp_parse, timestamp_text, uuid_from};
+
+const SESSIONS_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        (
+            "issued_at",
+            "issued_at",
+            "unixepoch(issued_at)",
+            ValueKind::Timestamp,
+        ),
+        (
+            "last_seen_at",
+            "last_seen_at",
+            "unixepoch(last_seen_at)",
+            ValueKind::Timestamp,
+        ),
+        ("state", "LOWER(state)", "LOWER(state)", ValueKind::Text),
+    ],
+    default_sort: "issued_at",
+    default_desc: true,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const MACHINES_PAGE: PageSpec<'static> = PageSpec {
+    search: &[],
+    sorts: &[
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        ("id", "id", "LOWER(HEX(id))", ValueKind::Uuid),
+    ],
+    default_sort: "name",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
 
 #[async_trait]
 impl IdentityUnitOfWorkFactory for SqliteStore {
@@ -235,6 +274,42 @@ impl IdentityUnitOfWork for SqliteUnitOfWork {
                 )
             })
             .collect()
+    }
+
+    async fn list_sessions_by_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Session>, StoreError> {
+        let plan = SESSIONS_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM sessions WHERE account_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(account_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, account_id, device_id, state, issued_at, last_seen_at, \
+             idle_expires_at, absolute_expires_at, idle_ttl, token_digest, step_up_at, rotated_from",
+            "sessions",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let session = session_from_row(row)?;
+            hydrated.push((session.id().as_uuid(), session));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_session(&mut self, session: &Session) -> Result<(), StoreError> {
@@ -1050,37 +1125,45 @@ impl IdentityUnitOfWork for SqliteUnitOfWork {
         .map_err(map_error)?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
-            let org_id: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
-            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
-            let token_digest: Option<Vec<u8>> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
-            let token_expires_at: Option<String> =
-                row.try_get(4).map_err(|_| StoreError::Corrupt)?;
-            let scopes: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
-            let last_used_at: Option<String> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
-            let revoked_at: Option<String> = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
-            let agreement: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
-            let signing: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
-            let mut machine = machine_from_parts(
-                &id,
-                &org_id,
-                name,
-                token_digest.as_deref(),
-                token_expires_at.as_deref(),
-                &scopes,
-                last_used_at.as_deref(),
-                revoked_at.as_deref(),
-            )?;
-            let agreement = agreement
-                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
-                .transpose()?;
-            let signing = signing
-                .map(|b| <[u8; 32]>::try_from(b.as_slice()).map_err(|_| StoreError::Corrupt))
-                .transpose()?;
-            machine.restore_public_keys(agreement, signing);
-            out.push(machine);
+            out.push(machine_from_row(row)?);
         }
         Ok(out)
+    }
+
+    async fn list_machine_identities_page(
+        &mut self,
+        organization_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<MachineIdentity>, StoreError> {
+        let plan = MACHINES_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM machine_identities WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(organization_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let ids = page_ids(&ids)?;
+        let rows = fetch_rows_in(
+            &mut self.tx,
+            "id, organization_id, name, token_digest, token_expires_at, \
+             scopes, last_used_at, revoked_at, agreement_public_key, signing_public_key",
+            "machine_identities",
+            "id",
+            "",
+            uuid_keys(&ids),
+            Vec::new(),
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let machine = machine_from_row(row)?;
+            hydrated.push((machine.id().as_uuid(), machine));
+        }
+        let items = order_by_key(&ids, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn get_account_keys(
@@ -1170,4 +1253,64 @@ impl IdentityUnitOfWork for SqliteUnitOfWork {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+fn session_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Session, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let account: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let device: Vec<u8> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let state: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let issued_at: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let last_seen_at: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let idle_expires_at: String = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let absolute_expires_at: String = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    let idle_ttl: i64 = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+    let token_digest: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+    let step_up_at: Option<String> = row.try_get(10).map_err(|_| StoreError::Corrupt)?;
+    let rotated_from: Option<Vec<u8>> = row.try_get(11).map_err(|_| StoreError::Corrupt)?;
+    session_from_parts(
+        &id,
+        &account,
+        &device,
+        state,
+        issued_at,
+        last_seen_at,
+        idle_expires_at,
+        absolute_expires_at,
+        idle_ttl,
+        token_digest,
+        step_up_at,
+        rotated_from,
+    )
+}
+
+fn machine_from_row(row: sqlx::sqlite::SqliteRow) -> Result<MachineIdentity, StoreError> {
+    let id: Vec<u8> = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+    let org: Vec<u8> = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+    let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+    let token_digest: Option<Vec<u8>> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+    let token_expires_at: Option<String> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+    let scopes: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+    let last_used_at: Option<String> = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+    let revoked_at: Option<String> = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+    let agreement: Option<Vec<u8>> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+    let signing: Option<Vec<u8>> = row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+    let mut machine = machine_from_parts(
+        &id,
+        &org,
+        name,
+        token_digest.as_deref(),
+        token_expires_at.as_deref(),
+        &scopes,
+        last_used_at.as_deref(),
+        revoked_at.as_deref(),
+    )?;
+    let agreement = agreement
+        .map(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| StoreError::Corrupt))
+        .transpose()?;
+    let signing = signing
+        .map(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| StoreError::Corrupt))
+        .transpose()?;
+    machine.restore_public_keys(agreement, signing);
+    Ok(machine)
 }

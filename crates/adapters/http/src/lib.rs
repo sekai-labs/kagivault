@@ -53,6 +53,7 @@ pub struct AppState {
     pub invite_only: bool,
     pub dev_mode: bool,
     pub session_policy: SessionPolicy,
+    pub salt_pepper: [u8; 32],
     pub org_factory: Option<Arc<dyn OrganizationUnitOfWorkFactory>>,
     pub rekey_hook: Option<Arc<dyn CollectionRekeyHook>>,
     pub vault_factory: Option<Arc<dyn VaultUnitOfWorkFactory>>,
@@ -69,6 +70,15 @@ pub struct AppState {
 impl std::fmt::Debug for AppState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AppState(<redacted>)")
+    }
+}
+
+impl AppState {
+    /// Sets the server-side pepper used for synthetic KDF salts.
+    #[must_use]
+    pub fn with_salt_pepper(mut self, pepper: [u8; 32]) -> Self {
+        self.salt_pepper = pepper;
+        self
     }
 }
 
@@ -107,6 +117,7 @@ impl AppState {
             invite_only,
             dev_mode,
             session_policy,
+            salt_pepper: [0u8; 32],
             org_factory: None,
             rekey_hook: None,
             vault_factory: None,
@@ -420,6 +431,7 @@ pub fn router(state: AppState) -> Router {
     if state.dev_mode {
         app_pages = app_pages.route("/design", get(handlers::pages::get_design_page));
     }
+    let app_pages = app_pages.layer(middleware::from_fn(auth::api_no_store));
 
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/app/vault") }))

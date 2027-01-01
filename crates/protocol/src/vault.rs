@@ -88,6 +88,7 @@ pub struct CollectionAccessDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollectionAccessListResponse {
     pub grants: Vec<CollectionAccessDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +115,7 @@ pub struct CollectionDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollectionListResponse {
     pub collections: Vec<CollectionDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +137,7 @@ pub struct KeyGrantDto {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyGrantListResponse {
     pub grants: Vec<KeyGrantDto>,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

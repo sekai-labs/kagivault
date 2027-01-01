@@ -118,17 +118,13 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 fn map_err(err: CaError) -> Response {
-    let status = match err {
-        CaError::Unauthorized => StatusCode::UNAUTHORIZED,
-        CaError::Policy(_) | CaError::Config(_) => StatusCode::BAD_REQUEST,
-        CaError::NotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    let (status, code) = match err {
+        CaError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+        CaError::Policy(_) | CaError::Config(_) => (StatusCode::BAD_REQUEST, "invalid_request"),
+        CaError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, "internal_error"),
     };
-    (
-        status,
-        Json(serde_json::json!({ "error": err.to_string() })),
-    )
-        .into_response()
+    (status, Json(serde_json::json!({ "error": code }))).into_response()
 }
 
 async fn get_health(State(state): State<CaState>) -> Json<HealthResponse> {

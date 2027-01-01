@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{ListQuery, Page, PageSpec, SearchCol, ValueKind};
 use kagivault_application::ports::{OrganizationUnitOfWork, OrganizationUnitOfWorkFactory};
 use kagivault_domain::{
     AccountId, AuditEvent, AuditEventId, AuditOutcome, DisplayName, Email, Group, GroupId,
@@ -13,6 +14,7 @@ use sqlx::{Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::paging::{TenantBind, in_page_order, page_ids, page_uuid, rows_for_keys};
 use crate::{
     PgStore, digest_from, map_error, opt_timestamp_value, timestamp_from, timestamp_value,
 };
@@ -181,6 +183,76 @@ impl OrganizationUnitOfWork for PgOrgUow {
                 ))
             })
             .collect()
+    }
+
+    async fn list_memberships_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Membership>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                ("role", "LOWER(role)", "LOWER(role)", ValueKind::Text),
+                ("status", "LOWER(status)", "LOWER(status)", ValueKind::Text),
+            ],
+            default_sort: "created_at",
+            default_desc: false,
+            id: ("account_id", "account_id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "memberships",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "memberships",
+            "id, organization_id, account_id, role, status, created_at, revoked_at",
+            "account_id",
+            Some(("organization_id = $2", TenantBind::Uuid(org_id.as_uuid()))),
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let account: Uuid = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let role: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let status: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let revoked: Option<OffsetDateTime> =
+                row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                account,
+                Membership::restore(
+                    MembershipId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    AccountId::from_uuid(account),
+                    role_from(&role)?,
+                    membership_status_from(&status)?,
+                    timestamp_from(created),
+                    revoked.map(timestamp_from),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn put_membership(&mut self, m: &Membership) -> Result<(), StoreError> {
@@ -740,6 +812,76 @@ impl OrganizationUnitOfWork for PgOrgUow {
         Ok(out)
     }
 
+    async fn list_organizations_for_account_page(
+        &mut self,
+        account_id: AccountId,
+        query: &ListQuery,
+    ) -> Result<Page<Organization>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("name", "LOWER(o.name)", "LOWER(o.name)", ValueKind::Text),
+                (
+                    "status",
+                    "LOWER(o.status)",
+                    "LOWER(o.status)",
+                    ValueKind::Text,
+                ),
+                (
+                    "created_at",
+                    "o.created_at",
+                    "(EXTRACT(EPOCH FROM o.created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("o.id", "o.id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "memberships m JOIN organizations o ON o.id = m.organization_id",
+            "m.account_id = $1 AND m.status = 'active'",
+            &[TenantBind::Uuid(account_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "organizations",
+            "id, name, status, created_at, updated_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let status: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let updated: OffsetDateTime = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                Organization::restore(
+                    OrganizationId::from_uuid(id),
+                    DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+                    org_status_from(&status)?,
+                    timestamp_from(created),
+                    timestamp_from(updated),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_org_invitations(
         &mut self,
         org_id: OrganizationId,
@@ -762,6 +904,91 @@ impl OrganizationUnitOfWork for PgOrgUow {
         Ok(out)
     }
 
+    async fn list_org_invitations_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgInvitation>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("email", "LOWER(email)", "LOWER(email)", ValueKind::Text),
+                ("role", "LOWER(role)", "LOWER(role)", ValueKind::Text),
+                (
+                    "expires_at",
+                    "expires_at",
+                    "(EXTRACT(EPOCH FROM expires_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "email",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "org_invitations",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "org_invitations",
+            "id, organization_id, email, role, token_digest, created_at, expires_at, accepted_at, \
+             accepted_by, revoked_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let email: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let role: String = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let digest: Vec<u8> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let expires: OffsetDateTime = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let accepted_at: Option<OffsetDateTime> =
+                row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let accepted_by: Option<Uuid> = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            let revoked: Option<OffsetDateTime> =
+                row.try_get(9).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                OrgInvitation::restore(
+                    OrgInvitationId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    Email::parse(&email).map_err(|_| StoreError::Corrupt)?,
+                    role_from(&role)?,
+                    digest_from(&digest)?,
+                    timestamp_from(created),
+                    timestamp_from(expires),
+                    accepted_at.map(timestamp_from),
+                    accepted_by.map(AccountId::from_uuid),
+                    revoked.map(timestamp_from),
+                )
+                .map_err(|_| StoreError::Corrupt)?,
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
     async fn list_groups(&mut self, org_id: OrganizationId) -> Result<Vec<Group>, StoreError> {
         let rows = sqlx::query("SELECT id FROM groups WHERE organization_id = $1")
             .bind(org_id.as_uuid())
@@ -776,6 +1003,68 @@ impl OrganizationUnitOfWork for PgOrgUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_groups_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Group>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+                (
+                    "created_at",
+                    "created_at",
+                    "(EXTRACT(EPOCH FROM created_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "name",
+            default_desc: false,
+            id: ("id", "id::text", ValueKind::Uuid),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "groups",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| page_uuid(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "groups",
+            "id, organization_id, name, created_at",
+            "id",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let name: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let created: OffsetDateTime = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                id,
+                Group::create(
+                    GroupId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    DisplayName::parse(&name).map_err(|_| StoreError::Corrupt)?,
+                    timestamp_from(created),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn list_policies(
@@ -796,6 +1085,163 @@ impl OrganizationUnitOfWork for PgOrgUow {
             }
         }
         Ok(out)
+    }
+
+    async fn list_policies_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<OrgPolicy>, StoreError> {
+        let spec = PageSpec {
+            search: &[],
+            sorts: &[
+                ("kind", "LOWER(kind)", "LOWER(kind)", ValueKind::Text),
+                (
+                    "updated_at",
+                    "updated_at",
+                    "(EXTRACT(EPOCH FROM updated_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+            ],
+            default_sort: "kind",
+            default_desc: false,
+            id: ("LOWER(kind)", "LOWER(kind)", ValueKind::Text),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "org_policies",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "org_policies",
+            "id, organization_id, kind, enabled, config_json, updated_at",
+            "kind",
+            Some(("organization_id = $2", TenantBind::Uuid(org_id.as_uuid()))),
+            &ids,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: Uuid = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let org: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let kind: String = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let enabled: bool = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let config: String = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let updated: OffsetDateTime = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                kind.clone(),
+                OrgPolicy::new(
+                    PolicyId::from_uuid(id),
+                    OrganizationId::from_uuid(org),
+                    policy_kind_from(&kind)?,
+                    enabled,
+                    config,
+                    timestamp_from(updated),
+                ),
+            ));
+        }
+        let items = in_page_order(&ids, hydrated);
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_audit_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<AuditEvent>, StoreError> {
+        let spec = PageSpec {
+            search: &[
+                SearchCol {
+                    expr: "action",
+                    hex_uuid: false,
+                },
+                SearchCol {
+                    expr: "outcome",
+                    hex_uuid: false,
+                },
+                SearchCol {
+                    expr: "subject_id",
+                    hex_uuid: false,
+                },
+                SearchCol {
+                    expr: "REPLACE(actor_account_id::text, '-', '')",
+                    hex_uuid: true,
+                },
+            ],
+            sorts: &[
+                (
+                    "occurred_at",
+                    "occurred_at",
+                    "(EXTRACT(EPOCH FROM occurred_at))::bigint",
+                    ValueKind::Timestamp,
+                ),
+                ("action", "LOWER(action)", "LOWER(action)", ValueKind::Text),
+                (
+                    "outcome",
+                    "LOWER(outcome)",
+                    "LOWER(outcome)",
+                    ValueKind::Text,
+                ),
+            ],
+            default_sort: "occurred_at",
+            default_desc: true,
+            id: ("seq", "seq", ValueKind::Int),
+        };
+        let (ids, next_cursor) = page_ids(
+            &mut self.tx,
+            "audit_events",
+            "organization_id = $1",
+            &[TenantBind::Uuid(org_id.as_uuid())],
+            spec,
+            query,
+        )
+        .await?;
+        let keys = ids
+            .iter()
+            .map(|id| id.parse::<i64>().map_err(|_| StoreError::Corrupt))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows = rows_for_keys(
+            &mut self.tx,
+            "audit_events",
+            "seq, id, organization_id, actor_account_id, subject_id, action, outcome, metadata, \
+             occurred_at",
+            "seq",
+            None,
+            &keys,
+        )
+        .await?;
+        let mut hydrated = Vec::with_capacity(rows.len());
+        for row in rows {
+            let seq: i64 = row.try_get(0).map_err(|_| StoreError::Corrupt)?;
+            let id: Uuid = row.try_get(1).map_err(|_| StoreError::Corrupt)?;
+            let org: Option<Uuid> = row.try_get(2).map_err(|_| StoreError::Corrupt)?;
+            let actor: Option<Uuid> = row.try_get(3).map_err(|_| StoreError::Corrupt)?;
+            let subject: Option<String> = row.try_get(4).map_err(|_| StoreError::Corrupt)?;
+            let action: String = row.try_get(5).map_err(|_| StoreError::Corrupt)?;
+            let outcome: String = row.try_get(6).map_err(|_| StoreError::Corrupt)?;
+            let metadata: String = row.try_get(7).map_err(|_| StoreError::Corrupt)?;
+            let occurred: OffsetDateTime = row.try_get(8).map_err(|_| StoreError::Corrupt)?;
+            hydrated.push((
+                seq,
+                AuditEvent::record(
+                    AuditEventId::from_uuid(id),
+                    org.map(OrganizationId::from_uuid),
+                    actor.map(AccountId::from_uuid),
+                    subject,
+                    action,
+                    outcome_from(&outcome)?,
+                    metadata,
+                    timestamp_from(occurred),
+                ),
+            ));
+        }
+        let items = in_page_order(&keys, hydrated);
+        Ok(Page { items, next_cursor })
     }
 
     async fn commit(self: Box<Self>) -> Result<(), StoreError> {

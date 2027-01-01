@@ -2,11 +2,76 @@
 
 use async_trait::async_trait;
 use kagivault_application::StoreError;
+use kagivault_application::pagination::{
+    Dialect, ListQuery, Page, PageSpec, SearchCol, SqlValue, ValueKind, finish_rows,
+};
 use kagivault_application::ports::{CertificateUnitOfWork, CertificateUnitOfWorkFactory};
-use kagivault_domain::{AuditEvent, Certificate, CertificateId, CertificateSource, OrganizationId};
+use kagivault_domain::{
+    AuditEvent, Certificate, CertificateId, CertificateSource, OrganizationId, Timestamp,
+};
 use sqlx::{Row as _, Sqlite, Transaction};
 
+use crate::paging::{
+    fetch_page_rows, fetch_rows_in, order_by_key, page_ids, page_sql, tenant_uuid, uuid_keys,
+};
 use crate::{SqliteStore, map_error, timestamp_parse, timestamp_text, uuid_from};
+
+const CERTIFICATE_SEARCH: &[SearchCol] = &[
+    SearchCol {
+        expr: "name",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "domains",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "issuer",
+        hex_uuid: false,
+    },
+    SearchCol {
+        expr: "serial",
+        hex_uuid: false,
+    },
+];
+
+const CERTIFICATES_PAGE: PageSpec<'static> = PageSpec {
+    search: CERTIFICATE_SEARCH,
+    sorts: &[
+        (
+            "not_after",
+            "not_after",
+            "unixepoch(not_after)",
+            ValueKind::Timestamp,
+        ),
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+        (
+            "created_at",
+            "created_at",
+            "unixepoch(created_at)",
+            ValueKind::Timestamp,
+        ),
+    ],
+    default_sort: "not_after",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
+
+const CERTIFICATE_ALERTS_PAGE: PageSpec<'static> = PageSpec {
+    search: CERTIFICATE_SEARCH,
+    sorts: &[
+        (
+            "not_after",
+            "not_after",
+            "unixepoch(not_after)",
+            ValueKind::Timestamp,
+        ),
+        ("name", "LOWER(name)", "LOWER(name)", ValueKind::Text),
+    ],
+    default_sort: "not_after",
+    default_desc: false,
+    id: ("id", "LOWER(HEX(id))", ValueKind::Uuid),
+};
 
 impl SqliteStore {
     /// Deletes all certificate rows. Used by tests.
@@ -139,6 +204,48 @@ impl CertificateUnitOfWork for SqliteCertUow {
         rows.into_iter().map(cert_from_row).collect()
     }
 
+    async fn list_certificates_page(
+        &mut self,
+        org_id: OrganizationId,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let plan = CERTIFICATES_PAGE.build(Dialect::Sqlite, query, 1)?;
+        let tail = format!(
+            "FROM certificates WHERE organization_id = ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![tenant_uuid(org_id.as_uuid())];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let items = hydrate_certificates(&mut self.tx, &ids).await?;
+        Ok(Page { items, next_cursor })
+    }
+
+    async fn list_certificate_alerts_page(
+        &mut self,
+        org_id: OrganizationId,
+        cutoff: Timestamp,
+        query: &ListQuery,
+    ) -> Result<Page<Certificate>, StoreError> {
+        let plan = CERTIFICATE_ALERTS_PAGE.build(Dialect::Sqlite, query, 2)?;
+        let tail = format!(
+            "FROM certificates WHERE organization_id = ? AND not_after <= ?{}{}",
+            plan.where_clause, plan.order_limit
+        );
+        let sql = page_sql(&plan.id_select, &plan.sort_select, &tail);
+        let mut binds = vec![
+            tenant_uuid(org_id.as_uuid()),
+            SqlValue::Timestamp(cutoff.as_secs()),
+        ];
+        binds.extend(plan.binds);
+        let rows = fetch_page_rows(&mut self.tx, &sql, binds).await?;
+        let (ids, next_cursor) = finish_rows(rows, query.limit);
+        let items = hydrate_certificates(&mut self.tx, &ids).await?;
+        Ok(Page { items, next_cursor })
+    }
+
     async fn append_audit(&mut self, event: &AuditEvent) -> Result<(), StoreError> {
         let id = event.id().as_uuid();
         let org = event
@@ -170,6 +277,30 @@ impl CertificateUnitOfWork for SqliteCertUow {
         let this = *self;
         this.tx.commit().await.map_err(map_error)
     }
+}
+
+async fn hydrate_certificates(
+    conn: &mut sqlx::SqliteConnection,
+    ids: &[String],
+) -> Result<Vec<Certificate>, StoreError> {
+    let ids = page_ids(ids)?;
+    let rows = fetch_rows_in(
+        conn,
+        "id, organization_id, name, domains, serial, fingerprint_sha256, issuer, pem, \
+         source, not_before, not_after, created_at, updated_at",
+        "certificates",
+        "id",
+        "",
+        uuid_keys(&ids),
+        Vec::new(),
+    )
+    .await?;
+    let mut hydrated = Vec::with_capacity(rows.len());
+    for row in rows {
+        let cert = cert_from_row(row)?;
+        hydrated.push((cert.id().as_uuid(), cert));
+    }
+    Ok(order_by_key(&ids, hydrated))
 }
 
 fn cert_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Certificate, StoreError> {
