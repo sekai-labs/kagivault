@@ -92,9 +92,11 @@ fn resolve_client_ip(
     else {
         return Some(peer);
     };
+    let mut leftmost = None;
     for entry in value.rsplit(',') {
         match entry.trim().parse::<IpAddr>() {
             Ok(ip) => {
+                leftmost = Some(ip);
                 if trusted_proxies.iter().any(|net| net.contains(&ip)) {
                     continue;
                 }
@@ -103,7 +105,10 @@ fn resolve_client_ip(
             Err(_) => return Some(peer),
         }
     }
-    Some(peer)
+    // Every forwarded address fell inside a trusted CIDR (e.g. a LAN or VPN
+    // client). The header still identifies the client, so return the leftmost
+    // valid entry instead of collapsing everyone onto the proxy peer IP.
+    Some(leftmost.unwrap_or(peer))
 }
 
 fn client_key(addr: &ClientAddr) -> String {
@@ -1394,11 +1399,50 @@ mod tests {
     }
 
     #[test]
+    fn private_client_entry_is_not_collapsed_to_proxy_peer() {
+        let trusted = nets(&["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]);
+        let headers = xff("192.168.1.50");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("192.168.1.50"))
+        );
+    }
+
+    #[test]
+    fn all_private_proxy_chain_returns_leftmost_entry() {
+        let trusted = nets(&["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]);
+        let headers = xff("10.0.0.5, 192.168.1.2, 172.18.0.3");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("10.0.0.5"))
+        );
+    }
+
+    #[test]
     fn empty_trusted_proxies_ignores_header() {
+        let trusted = nets(&["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]);
+        let headers = xff("192.168.1.50");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("192.168.1.50"))
+        );
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &[], &headers),
+            Some(ip("172.18.0.2"))
+        );
+    }
+
+    #[test]
+    fn empty_trusted_proxies_ignores_public_header() {
+        let trusted = nets(&["172.16.0.0/12"]);
         let headers = xff("203.0.113.7");
         assert_eq!(
             resolve_client_ip(Some(ip("172.18.0.2")), &[], &headers),
             Some(ip("172.18.0.2"))
+        );
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("203.0.113.7"))
         );
     }
 }
