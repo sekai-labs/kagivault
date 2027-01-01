@@ -24,6 +24,7 @@ target
 
 # ---> Local operator secrets
 /secrets/
+/infra/secrets/
 
 # ---> Local AI/agent artifacts
 .impeccable/

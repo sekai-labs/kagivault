@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kagivault",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Zero-knowledge password manager extension with exact-origin matching.",
   "permissions": ["activeTab", "storage", "scripting"],
   "background": { "service_worker": "background.js" },

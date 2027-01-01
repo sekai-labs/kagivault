@@ -121,3 +121,16 @@ fn san_allowed(requested: &str, allowed: &[String]) -> bool {
         false
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::san_allowed;
+
+    #[test]
+    fn wildcard_matches_one_label_only() {
+        let allowed = vec!["*.example.com".to_owned()];
+        assert!(san_allowed("a.example.com", &allowed));
+        assert!(!san_allowed("a.b.example.com", &allowed));
+        assert!(!san_allowed("example.com", &allowed));
+    }
+}

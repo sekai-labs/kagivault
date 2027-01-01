@@ -1,6 +1,6 @@
 [package]
 name = "kagivault-adapter-sqlite"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,12 +12,12 @@ workspace = true
 [dependencies]
 async-trait = "0.1"
 time = { version = "0.3", features = ["formatting", "parsing"] }
-kagivault-application = { path = "../../application", version = "0.1.0" }
-kagivault-domain = { path = "../../domain", version = "0.1.0" }
+kagivault-application = { path = "../../application", version = "0.2.1" }
+kagivault-domain = { path = "../../domain", version = "0.2.1" }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite-bundled", "time", "migrate", "macros"] }
 uuid = "1"
 
 [dev-dependencies]
-kagivault-repository-tests = { path = "../../repository-tests", version = "0.1.0" }
+kagivault-repository-tests = { path = "../../repository-tests", version = "0.2.1" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

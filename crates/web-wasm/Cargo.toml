@@ -1,6 +1,6 @@
 [package]
 name = "kagivault-web-wasm"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ workspace = true
 [dependencies]
 base64 = "0.22"
 getrandom = { version = "0.4", features = ["wasm_js"] }
-kagivault-client = { path = "../client", version = "0.1.0" }
-kagivault-crypto = { path = "../crypto", version = "0.1.0" }
-kagivault-protocol = { path = "../protocol", version = "0.1.0" }
+kagivault-client = { path = "../client", version = "0.2.1" }
+kagivault-crypto = { path = "../crypto", version = "0.2.1" }
+kagivault-protocol = { path = "../protocol", version = "0.2.1" }
 rand = { version = "0.10", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

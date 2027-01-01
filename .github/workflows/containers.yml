@@ -21,6 +21,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
   packages: write
 
@@ -133,7 +134,7 @@ jobs:
 
           if [ -n "${{ matrix.deb_arch }}" ]; then
             ver="${GITHUB_REF_NAME#v}"
-            [[ "$ver" =~ ^[0-9] ]] || ver="0.2.0"
+            [[ "$ver" =~ ^[0-9] ]] || ver="0.2.1"
             pkg="deb-root"
             mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin"
             install -m 0755 dist-cli/kagivault-cli "$pkg/usr/bin/kagivault-cli"
@@ -200,9 +201,25 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist-all
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist-all
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and (.name | endswith(".dockerbuild") | not)) | .name' > /tmp/artifact-names.txt
+          while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            for attempt in 1 2 3 4 5; do
+              if gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" -n "$name" -D "dist-all/$name"; then
+                continue 2
+              fi
+              echo "Artifact $name attempt $attempt failed; retrying..."
+              rm -rf "dist-all/$name"
+              sleep $((attempt * 10))
+            done
+            echo "Failed to download artifact: $name" >&2
+            exit 1
+          done < /tmp/artifact-names.txt
 
       - name: Collect release files & generate sha256sums
         run: |

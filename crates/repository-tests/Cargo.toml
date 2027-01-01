@@ -1,6 +1,6 @@
 [package]
 name = "kagivault-repository-tests"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,8 +11,8 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1"
-kagivault-application = { path = "../application", version = "0.1.0", features = ["testing"] }
-kagivault-domain = { path = "../domain", version = "0.1.0" }
+kagivault-application = { path = "../application", version = "0.2.1", features = ["testing"] }
+kagivault-domain = { path = "../domain", version = "0.2.1" }
 uuid = "1"
 
 [dev-dependencies]
