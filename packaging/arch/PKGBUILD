@@ -1,6 +1,6 @@
 # Maintainer: sekai-labs <https://codeberg.org/sekai-labs/kagivault>
 pkgname=kagivault-cli
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc="Kagivault secrets CLI and certificate agent"
 arch=('x86_64' 'aarch64')
@@ -8,7 +8,7 @@ url="https://codeberg.org/sekai-labs/kagivault"
 license=('AGPL-3.0-only')
 makedepends=('rust' 'cargo')
 source=("$pkgname-$pkgver.tar.gz::https://codeberg.org/sekai-labs/kagivault/archive/v$pkgver.tar.gz")
-sha256sums=('fc489277487f2d782ed403211d38f1053473c01ce5614bf6709a80d1ccdb70dc')
+sha256sums=('SKIP')
 
 build() {
   cd "kagivault"

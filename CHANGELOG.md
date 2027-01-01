@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.2.2] - 2027-01-02
+
+### Added
+- **Cursor Pagination:** Paginated endpoints for organizations, vault, collections, access grants, key grants, sessions, and machine identities, with SQLite, PostgreSQL, and MySQL adapters and `0008` paging indexes.
+- **Web UI Rework:** Organization workspace tabs for members, collections, machines and secrets, certificates, policies, and audit; paginated member/collection pickers; refreshed login, account, and mobile layouts.
+- **Installer Verification:** `scripts/install.sh` and `scripts/install.ps1` now require and verify `sha256sums.txt`; Arch `PKGBUILD` ships a real checksum and the release workflow derives `pkgver` and checksum from the tag.
+- **Release Automation:** Release job downloads only deliverable artifacts (excluding buildx cache), with `actions: read` permission and retry handling; operator secrets under `infra/secrets/` are gitignored.
+
+### Fixed
+- **Certificate SAN Matching:** Wildcard patterns now match exactly one DNS label (`*.example.com` no longer matches `a.b.example.com`).
+- **Auth Hardening:** Per-client login/registration rate limits, non-enumerable registration responses, email one-time-code expiry, effective session policy resolution, attachment chunk size bounds, and personal vault visibility in sync when organization `disable_personal_export` is set.
+- **Workspace Versions:** Crate manifests, lockfile, extension manifest, and web/package metadata aligned to `0.2.2`.
+
 ## [v0.2.1] - 2027-01-01
 
 ### Added

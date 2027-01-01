@@ -134,7 +134,7 @@ jobs:
 
           if [ -n "${{ matrix.deb_arch }}" ]; then
             ver="${GITHUB_REF_NAME#v}"
-            [[ "$ver" =~ ^[0-9] ]] || ver="0.2.1"
+            [[ "$ver" =~ ^[0-9] ]] || ver="0.2.2"
             pkg="deb-root"
             mkdir -p "$pkg/DEBIAN" "$pkg/usr/bin"
             install -m 0755 dist-cli/kagivault-cli "$pkg/usr/bin/kagivault-cli"

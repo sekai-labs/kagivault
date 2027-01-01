@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-adapter-mysql"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "kagivault-application",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-adapter-postgres"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "kagivault-application",
@@ -1393,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-adapter-sqlite"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "kagivault-application",
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-adapters-http"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "askama",
  "async-trait",
@@ -1429,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-agent"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "instant-acme",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-application"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-ca"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "kagivault-client",
  "kagivault-crypto",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-client"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "kagivault-crypto",
  "kagivault-protocol",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-crypto"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -1516,14 +1516,14 @@ dependencies = [
 
 [[package]]
 name = "kagivault-domain"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "kagivault-e2e"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "kagivault-client",
@@ -1538,7 +1538,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-extension"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "kagivault-client",
  "kagivault-crypto",
@@ -1547,7 +1547,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-protocol"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-repository-tests"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "kagivault-application",
@@ -1568,7 +1568,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-server"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "axum",
@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "kagivault-web-wasm"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",

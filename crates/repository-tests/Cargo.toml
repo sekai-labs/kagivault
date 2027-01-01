@@ -11,8 +11,8 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1"
-kagivault-application = { path = "../application", version = "0.2.1", features = ["testing"] }
-kagivault-domain = { path = "../domain", version = "0.2.1" }
+kagivault-application = { path = "../application", version = "0.2.2", features = ["testing"] }
+kagivault-domain = { path = "../domain", version = "0.2.2" }
 uuid = "1"
 
 [dev-dependencies]
