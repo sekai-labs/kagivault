@@ -1,0 +1,42 @@
+name: Retry Stuck macOS Runner
+
+on:
+  workflow_run:
+    workflows: ["Containers & Release Artifacts"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-macos:
+    name: Retry queue-cancelled macOS build
+    runs-on: ubuntu-latest
+    if: >
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4
+    steps:
+      - name: Rerun run when the only failure was a queue-cancelled macOS job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          jobs="$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/jobs?per_page=100")"
+          stuck="$(jq -r '
+            [.jobs[]
+             | select(.conclusion != "success" and .conclusion != "skipped")
+             | {name, conclusion, steps: (.steps | length)}] as $failed
+            | select(($failed | length) == 1)
+            | select($failed[0].name == "Build CLI & Agent (aarch64-apple-darwin)")
+            | select($failed[0].conclusion == "cancelled" and $failed[0].steps == 0)
+            | "yes"
+          ' <<<"$jobs")"
+          if [[ "$stuck" != "yes" ]]; then
+            echo "Run $RUN_ID attempt $RUN_ATTEMPT is not a stuck macOS runner failure; no retry."
+            exit 0
+          fi
+          echo "macOS job was cancelled before starting (attempt $RUN_ATTEMPT); rerunning failed jobs."
+          gh run rerun "$RUN_ID" --repo "${{ github.repository }}" --failed
