@@ -116,7 +116,10 @@ fn san_allowed(requested: &str, allowed: &[String]) -> bool {
             return true;
         }
         if let Some(suffix) = pat.strip_prefix("*.") {
-            return req.ends_with(&format!(".{suffix}")) && req.len() > suffix.len() + 1;
+            if let Some(label) = req.strip_suffix(&format!(".{suffix}")) {
+                return !label.is_empty() && !label.contains('.');
+            }
+            return false;
         }
         false
     })
