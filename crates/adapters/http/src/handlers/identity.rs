@@ -52,20 +52,58 @@ use uuid::Uuid;
 
 pub(crate) struct ClientAddr(Option<IpAddr>);
 
-impl<S: Send + Sync> FromRequestParts<S> for ClientAddr {
+impl FromRequestParts<AppState> for ClientAddr {
     type Rejection = Infallible;
 
     async fn from_request_parts(
         parts: &mut axum::http::request::Parts,
-        _state: &S,
+        state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        Ok(Self(
-            parts
-                .extensions
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|ConnectInfo(addr)| addr.ip()),
-        ))
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(addr)| addr.ip());
+        Ok(Self(resolve_client_ip(
+            peer,
+            &state.trusted_proxies,
+            &parts.headers,
+        )))
     }
+}
+
+/// Resolves the client IP used for rate limiting and login handshake binding.
+///
+/// `X-Forwarded-For` is only consulted when the direct peer is a configured
+/// trusted proxy. The rightmost address that is not itself a trusted proxy is
+/// treated as the client, which prevents untrusted clients from spoofing the
+/// header and stops proxy chains from collapsing all clients into one bucket.
+fn resolve_client_ip(
+    peer: Option<IpAddr>,
+    trusted_proxies: &[ipnet::IpNet],
+    headers: &HeaderMap,
+) -> Option<IpAddr> {
+    let peer = peer?;
+    if trusted_proxies.is_empty() || !trusted_proxies.iter().any(|net| net.contains(&peer)) {
+        return Some(peer);
+    }
+    let Some(value) = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    else {
+        return Some(peer);
+    };
+    for entry in value.rsplit(',') {
+        match entry.trim().parse::<IpAddr>() {
+            Ok(ip) => {
+                if trusted_proxies.iter().any(|net| net.contains(&ip)) {
+                    continue;
+                }
+                return Some(ip);
+            }
+            Err(_) => return Some(peer),
+        }
+    }
+    Some(peer)
 }
 
 fn client_key(addr: &ClientAddr) -> String {
@@ -1279,3 +1317,88 @@ fn _assert_cipher_port(_: &dyn FactorCipherPort) {}
 
 #[allow(dead_code)]
 fn _keep_sso_start(_: SsoStartResponse) {}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_client_ip;
+    use axum::http::{HeaderMap, HeaderValue};
+    use ipnet::IpNet;
+    use std::net::IpAddr;
+
+    fn ip(value: &str) -> IpAddr {
+        value.parse().unwrap()
+    }
+
+    fn nets(values: &[&str]) -> Vec<IpNet> {
+        values.iter().map(|v| v.parse().unwrap()).collect()
+    }
+
+    fn xff(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", HeaderValue::from_str(value).unwrap());
+        headers
+    }
+
+    #[test]
+    fn untrusted_peer_cannot_spoof_forwarded_for() {
+        let trusted = nets(&["172.16.0.0/12"]);
+        let headers = xff("203.0.113.1");
+        assert_eq!(
+            resolve_client_ip(Some(ip("198.51.100.9")), &trusted, &headers),
+            Some(ip("198.51.100.9"))
+        );
+    }
+
+    #[test]
+    fn trusted_proxy_forwarded_for_is_used() {
+        let trusted = nets(&["172.16.0.0/12"]);
+        let headers = xff("203.0.113.7");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("203.0.113.7"))
+        );
+    }
+
+    #[test]
+    fn trusted_proxy_chain_skips_trusted_hops() {
+        let trusted = nets(&["10.0.0.0/8", "172.16.0.0/12"]);
+        let headers = xff("203.0.113.7, 10.1.2.3");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.3")), &trusted, &headers),
+            Some(ip("203.0.113.7"))
+        );
+    }
+
+    #[test]
+    fn rightmost_untrusted_address_wins_over_spoofed_left_entry() {
+        let trusted = nets(&["172.16.0.0/12"]);
+        let headers = xff("192.0.2.1, 203.0.113.7");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &trusted, &headers),
+            Some(ip("203.0.113.7"))
+        );
+    }
+
+    #[test]
+    fn missing_or_malformed_forwarded_for_falls_back_to_peer() {
+        let trusted = nets(&["172.16.0.0/12"]);
+        let peer = Some(ip("172.18.0.2"));
+        assert_eq!(
+            resolve_client_ip(peer, &trusted, &HeaderMap::new()),
+            Some(ip("172.18.0.2"))
+        );
+        assert_eq!(
+            resolve_client_ip(peer, &trusted, &xff("not-an-ip")),
+            Some(ip("172.18.0.2"))
+        );
+    }
+
+    #[test]
+    fn empty_trusted_proxies_ignores_header() {
+        let headers = xff("203.0.113.7");
+        assert_eq!(
+            resolve_client_ip(Some(ip("172.18.0.2")), &[], &headers),
+            Some(ip("172.18.0.2"))
+        );
+    }
+}

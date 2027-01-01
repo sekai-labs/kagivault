@@ -195,7 +195,8 @@ where
     .with_secrets(secrets_factory)
     .with_certificates(store.clone())
     .with_key_verifier(Arc::new(CryptoKeyBundleVerifier))
-    .with_salt_pepper(*config.server_master_key());
+    .with_salt_pepper(*config.server_master_key())
+    .with_trusted_proxies(config.trusted_proxies.clone());
 
     Ok(state)
 }

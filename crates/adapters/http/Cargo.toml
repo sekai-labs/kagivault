@@ -13,6 +13,7 @@ workspace = true
 askama = "0.13"
 axum = "0.8"
 base64 = "0.22"
+ipnet = "2"
 kagivault-application = { path = "../../application", version = "0.2.2" }
 kagivault-domain = { path = "../../domain", version = "0.2.2" }
 kagivault-protocol = { path = "../../protocol", version = "0.2.2" }

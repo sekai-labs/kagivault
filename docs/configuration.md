@@ -16,7 +16,7 @@
 | `KAGIVAULT_OPAQUE_SETUP_FILE` | Yes | Path to persisted OPAQUE setup (`0600` or `0400` permissions). |
 | `KAGIVAULT_ATTACHMENT_DIR` | Yes | Existing directory for encrypted attachment blobs. |
 | `KAGIVAULT_ATTACHMENT_QUOTA_BYTES` | Yes | Positive integer quota in bytes. |
-| `KAGIVAULT_TRUSTED_PROXIES` | No | Comma-separated CIDR list for forwarded headers. |
+| `KAGIVAULT_TRUSTED_PROXIES` | No | Comma-separated CIDR list of reverse proxies whose `X-Forwarded-For` header is trusted for client IP resolution (rate limits and login handshake binding). |
 | `KAGIVAULT_INVITE_ONLY` | No | Defaults to `true`. Can only be `false` in dev mode. |
 | `KAGIVAULT_DEV_MODE` | No | Defaults to `false`. |
 | `KAGIVAULT_MAIL_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_FROM`, `_TLS_MODE` | Prod | Required outside dev mode (`_TLS_MODE`: `starttls` or `implicit`). |

@@ -54,6 +54,7 @@ pub struct AppState {
     pub dev_mode: bool,
     pub session_policy: SessionPolicy,
     pub salt_pepper: [u8; 32],
+    pub(crate) trusted_proxies: Arc<Vec<ipnet::IpNet>>,
     pub org_factory: Option<Arc<dyn OrganizationUnitOfWorkFactory>>,
     pub rekey_hook: Option<Arc<dyn CollectionRekeyHook>>,
     pub vault_factory: Option<Arc<dyn VaultUnitOfWorkFactory>>,
@@ -78,6 +79,15 @@ impl AppState {
     #[must_use]
     pub fn with_salt_pepper(mut self, pepper: [u8; 32]) -> Self {
         self.salt_pepper = pepper;
+        self
+    }
+
+    /// Sets the reverse proxies whose `X-Forwarded-For` headers are trusted
+    /// when resolving the client IP used for rate limiting and login
+    /// handshake binding.
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, trusted_proxies: Vec<ipnet::IpNet>) -> Self {
+        self.trusted_proxies = Arc::new(trusted_proxies);
         self
     }
 }
@@ -118,6 +128,7 @@ impl AppState {
             dev_mode,
             session_policy,
             salt_pepper: [0u8; 32],
+            trusted_proxies: Arc::new(Vec::new()),
             org_factory: None,
             rekey_hook: None,
             vault_factory: None,
