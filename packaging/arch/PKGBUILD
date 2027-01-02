@@ -1,6 +1,6 @@
 # Maintainer: sekai-labs <https://codeberg.org/sekai-labs/kagivault>
 pkgname=kagivault-cli
-pkgver=0.2.2
+pkgver=0.2.3
 pkgrel=1
 pkgdesc="Kagivault secrets CLI and certificate agent"
 arch=('x86_64' 'aarch64')

@@ -14,13 +14,13 @@ async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
 ipnet = "2"
-kagivault-adapter-mysql = { path = "../adapters/mysql", version = "0.2.2" }
-kagivault-adapter-postgres = { path = "../adapters/postgres", version = "0.2.2" }
-kagivault-adapter-sqlite = { path = "../adapters/sqlite", version = "0.2.2" }
-kagivault-adapters-http = { path = "../adapters/http", version = "0.2.2" }
-kagivault-application = { path = "../application", version = "0.2.2" }
-kagivault-crypto = { path = "../crypto", version = "0.2.2" }
-kagivault-domain = { path = "../domain", version = "0.2.2" }
+kagivault-adapter-mysql = { path = "../adapters/mysql", version = "0.2.3" }
+kagivault-adapter-postgres = { path = "../adapters/postgres", version = "0.2.3" }
+kagivault-adapter-sqlite = { path = "../adapters/sqlite", version = "0.2.3" }
+kagivault-adapters-http = { path = "../adapters/http", version = "0.2.3" }
+kagivault-application = { path = "../application", version = "0.2.3" }
+kagivault-crypto = { path = "../crypto", version = "0.2.3" }
+kagivault-domain = { path = "../domain", version = "0.2.3" }
 rand = "0.10"
 serde_json = "1"
 sha2 = "0.11"
@@ -32,5 +32,5 @@ webpki-roots = "1"
 zeroize = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
-kagivault-application = { path = "../application", version = "0.2.2", features = ["testing"] }
+kagivault-application = { path = "../application", version = "0.2.3", features = ["testing"] }
 tempfile = "3"

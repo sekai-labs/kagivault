@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.2.3] - 2027-01-02
+
+### Changed
+- **Compact Web UI & Split Organization Tabs:** Tightened vertical rhythm and card/list heights across Account, Organizations, and Organization Detail pages; separated `Secrets` and `Machines & Tokens` into distinct tabs and `Policies & Offboard` and `Audit Events` into distinct tabs.
+- **Expanded Playwright E2E:** Added coverage for registration tab toggling, vault item editing and lock/unlock flows, TOTP 2FA enrollment, organization creation, and all 7 organization tabs.
+
+### Fixed
+- **Client IP Rate-Limit & Proxy Handling:** Honored trusted proxies for client IP rate-limit keys and kept LAN/VPN client IPs in forwarded-for fallback.
+- **CI & Packaging:** Pinned `PKGBUILD` to the `v0.2.2` source archive checksum and prevented macOS runner queue stalls in the containers workflow.
+
 ## [v0.2.2] - 2027-01-02
 
 ### Added
