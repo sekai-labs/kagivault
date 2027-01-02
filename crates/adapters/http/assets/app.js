@@ -346,7 +346,7 @@ function createPagedList(config) {
   toolbar.append(searchWrap, controls);
 
   const list = document.createElement("ul");
-  list.className = config.listClass || "mt-3 divide-y divide-line rounded-xl border border-line bg-surface";
+  list.className = config.listClass || "mt-2.5 max-h-64 overflow-y-auto divide-y divide-line rounded-xl border border-line bg-surface";
   list.setAttribute("aria-label", name);
 
   const footer = el("div", "mt-2 flex flex-wrap items-center justify-between gap-2 px-1 py-1.5");
@@ -2016,7 +2016,7 @@ async function loadOrgAudit(orgId, reset = false) {
     ],
     defaultSort: "occurred_at",
     defaultOrder: "desc",
-    pageSize: 25,
+    pageSize: 10,
     emptyText: "No audit events yet.",
     noResultsText: "No audit events match this search.",
     fetchPage: pageFetcher(`/api/v1/orgs/${orgId}/audit`, "events"),

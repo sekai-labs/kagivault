@@ -12,7 +12,7 @@
 {% endblock %}
 
 {% block content %}
-<div data-page="organization" data-org-id="{{ org_id }}" class="grid gap-5">
+<div data-page="organization" data-org-id="{{ org_id }}" class="grid gap-3.5">
   <div id="org-banner" class="kv-alert hidden" role="status" aria-live="polite"></div>
 
   <div class="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -27,13 +27,15 @@
   <nav class="kv-tabs" role="tablist" aria-label="Organization sections">
     <button type="button" class="kv-tab" role="tab" id="org-tab-members" aria-selected="true" aria-controls="org-panel-members" data-org-tab="members">Members &amp; Groups</button>
     <button type="button" class="kv-tab" role="tab" id="org-tab-collections" aria-selected="false" aria-controls="org-panel-collections" data-org-tab="collections">Collections</button>
-    <button type="button" class="kv-tab" role="tab" id="org-tab-secrets" aria-selected="false" aria-controls="org-panel-secrets" data-org-tab="secrets">Machines &amp; Secrets</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-secrets" aria-selected="false" aria-controls="org-panel-secrets" data-org-tab="secrets">Secrets</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-machines" aria-selected="false" aria-controls="org-panel-machines" data-org-tab="machines">Machines &amp; Tokens</button>
     <button type="button" class="kv-tab" role="tab" id="org-tab-certificates" aria-selected="false" aria-controls="org-panel-certificates" data-org-tab="certificates">Certificates</button>
-    <button type="button" class="kv-tab" role="tab" id="org-tab-policies" aria-selected="false" aria-controls="org-panel-policies" data-org-tab="policies">Policies &amp; Audit</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-policies" aria-selected="false" aria-controls="org-panel-policies" data-org-tab="policies">Policies &amp; Offboard</button>
+    <button type="button" class="kv-tab" role="tab" id="org-tab-audit" aria-selected="false" aria-controls="org-panel-audit" data-org-tab="audit">Audit Events</button>
   </nav>
 
   <!-- TAB 1: MEMBERS & GROUPS -->
-  <div id="org-panel-members" role="tabpanel" aria-labelledby="org-tab-members" data-org-panel="members" class="grid gap-5 lg:grid-cols-2">
+  <div id="org-panel-members" role="tabpanel" aria-labelledby="org-tab-members" data-org-panel="members" class="grid gap-4 lg:grid-cols-2">
     <section class="kv-card lg:col-span-2">
       <div class="kv-card-head">
         <div>
@@ -109,7 +111,7 @@
   </div>
 
   <!-- TAB 2: COLLECTIONS -->
-  <div id="org-panel-collections" role="tabpanel" aria-labelledby="org-tab-collections" data-org-panel="collections" class="hidden grid gap-5">
+  <div id="org-panel-collections" role="tabpanel" aria-labelledby="org-tab-collections" data-org-panel="collections" class="hidden grid gap-4">
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
@@ -117,7 +119,7 @@
           <p class="kv-card-desc">Create shared collections and set member read or write access.</p>
         </div>
       </div>
-      <div class="kv-card-body space-y-5">
+      <div class="kv-card-body space-y-3.5">
         <form novalidate id="org-collection-form" class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
           <div>
             <label for="org-collection-name" class="kv-label">Collection name</label>
@@ -155,13 +157,15 @@
               <select id="org-collection-view" class="kv-select"></select>
             </div>
           </div>
-          <div>
-            <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Member access</h4>
-            <div id="org-collection-access"></div>
-          </div>
-          <div>
-            <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Key grants</h4>
-            <div id="org-collection-grants"></div>
+          <div class="grid gap-4 lg:grid-cols-2">
+            <div>
+              <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Member access</h4>
+              <div id="org-collection-access"></div>
+            </div>
+            <div>
+              <h4 class="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-muted">Key grants</h4>
+              <div id="org-collection-grants"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -169,7 +173,7 @@
   </div>
 
   <!-- TAB 3: MACHINES & INFRASTRUCTURE SECRETS -->
-  <div id="org-panel-secrets" role="tabpanel" aria-labelledby="org-tab-secrets" data-org-panel="secrets" class="hidden grid gap-5">
+  <div id="org-panel-secrets" role="tabpanel" aria-labelledby="org-tab-secrets" data-org-panel="secrets" class="hidden grid gap-4">
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
@@ -177,7 +181,7 @@
           <p class="kv-card-desc">Infrastructure secrets with versioned publishes and rollback.</p>
         </div>
       </div>
-      <div class="kv-card-body space-y-5">
+      <div class="kv-card-body space-y-3.5">
         <div class="grid gap-4 lg:grid-cols-2">
           <form novalidate id="org-project-form" class="flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="min-w-0 flex-1">
@@ -255,7 +259,10 @@
         </div>
       </div>
     </section>
+  </div>
 
+  <!-- TAB 4: MACHINES & TOKENS -->
+  <div id="org-panel-machines" role="tabpanel" aria-labelledby="org-tab-machines" data-org-panel="machines" class="hidden grid gap-4">
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
@@ -293,7 +300,7 @@
     </section>
   </div>
 
-  <!-- TAB 4: CERTIFICATES -->
+  <!-- TAB 5: CERTIFICATES -->
   <div id="org-panel-certificates" role="tabpanel" aria-labelledby="org-tab-certificates" data-org-panel="certificates" class="hidden grid gap-5">
     <section class="kv-card">
       <div class="kv-card-head">
@@ -315,8 +322,8 @@
     </section>
   </div>
 
-  <!-- TAB 5: POLICIES & AUDIT -->
-  <div id="org-panel-policies" role="tabpanel" aria-labelledby="org-tab-policies" data-org-panel="policies" class="hidden grid gap-5 lg:grid-cols-2">
+  <!-- TAB 6: POLICIES & OFFBOARD -->
+  <div id="org-panel-policies" role="tabpanel" aria-labelledby="org-tab-policies" data-org-panel="policies" class="hidden grid gap-4 lg:grid-cols-2">
     <section class="kv-card">
       <div class="kv-card-head">
         <div>
@@ -373,8 +380,11 @@
         </form>
       </div>
     </section>
+  </div>
 
-    <section class="kv-card lg:col-span-2">
+  <!-- TAB 7: AUDIT EVENTS -->
+  <div id="org-panel-audit" role="tabpanel" aria-labelledby="org-tab-audit" data-org-panel="audit" class="hidden grid gap-4">
+    <section class="kv-card">
       <div class="kv-card-head">
         <div>
           <h2 class="kv-card-title">Audit events</h2>

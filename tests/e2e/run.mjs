@@ -70,6 +70,12 @@ async function browserFlow(browser, base) {
     const page = await context.newPage();
     await page.goto(`${base}/app/login`, { waitUntil: "networkidle" });
     await page.locator("#kv-email").waitFor({ state: "visible" });
+    if (theme === "light") {
+      await page.locator("#tab-register").click();
+      await page.locator("#register-fields").waitFor({ state: "visible" });
+      await page.locator("#tab-login").click();
+      await page.locator("#register-fields").waitFor({ state: "hidden" });
+    }
     await context.close();
   }
 
@@ -131,12 +137,23 @@ async function browserFlow(browser, base) {
     throw new Error(`Expected 6-digit TOTP code, got: ${totpText}`);
   }
 
+  // Edit item & Lock/Unlock screen check
+  await page.locator("#detail-edit").click();
+  await page.locator("#kv-save-item").waitFor({ state: "visible" });
+  await page.locator("#kv-lock").click();
+  await page.locator("#unlock-shell").waitFor({ state: "visible", timeout: 10000 });
+
   await page.goto(`${base}/app/account`, { waitUntil: "networkidle" });
   await page.locator("#acct-banner").waitFor({ state: "attached" });
-  await page.waitForTimeout(500);
+  await page.locator("#acct-enroll-start").click();
+  await page.locator("#acct-enroll-result").waitFor({ state: "visible", timeout: 10000 });
+  await page.waitForTimeout(300);
 
   await page.goto(`${base}/app/orgs`, { waitUntil: "networkidle" });
   await page.waitForTimeout(500);
+  await page.locator("#org-create-name").fill("Staging Ops");
+  await page.locator("#org-create-submit").click();
+  await page.locator("#org-create-result").waitFor({ state: "visible", timeout: 10000 });
   const orgLink = page.locator("#orgs-list a").first();
   if (await orgLink.count()) {
     await orgLink.click();
@@ -159,7 +176,7 @@ async function browserFlow(browser, base) {
     await page.locator("#org-access-submit").click();
     await page.waitForTimeout(600);
 
-    // Tab 3: Machines & Secrets (project, environment, machine, token, CLI snippet)
+    // Tab 3: Secrets (project, environment, CLI snippet)
     await page.locator("#org-tab-secrets").click();
     await page.locator("#org-panel-secrets").waitFor({ state: "visible" });
     await page.locator("#org-project-name").fill("billing-api");
@@ -169,23 +186,32 @@ async function browserFlow(browser, base) {
     await page.locator("#org-env-submit").click();
     await page.waitForTimeout(600);
     await page.locator("#org-cli-snippet").waitFor({ state: "visible", timeout: 10000 });
+
+    // Tab 4: Machines & Tokens
+    await page.locator("#org-tab-machines").click();
+    await page.locator("#org-panel-machines").waitFor({ state: "visible" });
     await page.locator("#org-machine-name").fill("ci-runner");
     await page.locator("#org-machine-submit").click();
     await page.waitForTimeout(600);
     await page.locator("#org-token-submit").click();
     await page.locator("#org-machine-token-result").waitFor({ state: "visible", timeout: 10000 });
 
-    // Tab 4: Certificates
+    // Tab 5: Certificates
     await page.locator("#org-tab-certificates").click();
     await page.locator("#org-panel-certificates").waitFor({ state: "visible" });
     await page.waitForTimeout(400);
 
-    // Tab 5: Policies & Audit
+    // Tab 6: Policies & Offboard
     await page.locator("#org-tab-policies").click();
     await page.locator("#org-panel-policies").waitFor({ state: "visible" });
     await page.locator("#org-policy-kind").selectOption("disable_personal_export");
     await page.locator("#org-policy-submit").click();
     await page.waitForTimeout(600);
+
+    // Tab 7: Audit Events
+    await page.locator("#org-tab-audit").click();
+    await page.locator("#org-panel-audit").waitFor({ state: "visible" });
+    await page.waitForTimeout(400);
   }
   await context.close();
 
